@@ -1,11 +1,12 @@
 // Software artwork is rendered at load / resize. All pixels are premultiplied BGRA.
 use crate::config::Cfg;
 use std::f32::consts::{PI, TAU};
+use std::ops::DerefMut;
 #[derive(Clone)]
-pub struct Img {
+pub struct Img<P = Vec<u32>> {
     pub w: i32,
     pub h: i32,
-    pub p: Vec<u32>,
+    pub p: P,
 }
 pub struct Rng(pub u32);
 impl Rng {
@@ -44,7 +45,7 @@ impl Mask {
         }
         Self { size, bytes }
     }
-    fn blit(&self, img: &mut Img, x: i32, y: i32, c: u32, a: f32) {
+    fn blit(&self, img: &mut Img<impl DerefMut<Target = [u32]>>, x: i32, y: i32, c: u32, a: f32) {
         let gain = (256. * a).round() as u32;
         let n = self.size;
         let left = (x - n).max(0);
@@ -71,6 +72,8 @@ impl Img {
             p: vec![0; (w * h) as usize],
         }
     }
+}
+impl<P: DerefMut<Target = [u32]>> Img<P> {
     #[inline]
     pub fn dot(&mut self, x: i32, y: i32, c: u32, a: f32) {
         if x < 0 || y < 0 || x >= self.w || y >= self.h || a < 0.002 {
@@ -105,7 +108,7 @@ impl Img {
             self.dot(l + 1, b + 1, c, a * dx * dy)
         }
     }
-    fn halo(&mut self, x: i32, y: i32, r: i32, c: u32, a: f32) {
+    pub(crate) fn halo(&mut self, x: i32, y: i32, r: i32, c: u32, a: f32) {
         let inv = 1. / (r * r).max(1) as f32;
         for dy in -r..=r {
             for dx in -r..=r {
@@ -116,6 +119,8 @@ impl Img {
             }
         }
     }
+}
+impl Img {
     pub fn orient(&self, side: i32) -> Self {
         let mut d = if side < 2 {
             Self::new(self.w, self.h)
@@ -189,7 +194,7 @@ impl Art {
             ..self
         }
     }
-    pub fn paint(&self, out: &mut Img, c: &Cfg, t: f32, tree: bool) {
+    pub fn paint(&self, out: &mut Img<impl DerefMut<Target = [u32]>>, c: &Cfg, t: f32, tree: bool) {
         out.p.copy_from_slice(&self.base.p);
         for l in &self.lamps {
             let (m, p, b, s) = if l.star {
@@ -241,7 +246,7 @@ impl Art {
                 0xfffcea,
                 power * 1.3,
             );
-            if tree || l.k % 3 == 0 {
+            if tree || (c.garland != 4 && l.k % 3 == 0) {
                 for i in 1..=r * 3 {
                     let v = power * (1. - i as f32 / (3 * r) as f32).powi(2);
                     for (u, z) in [(0, i), (0, -i), (i, 0), (-i, 0)] {
@@ -414,21 +419,160 @@ pub fn tree(c: &Cfg, w: i32, h: i32) -> Art {
     result.offset = (left, top);
     result
 }
+pub const WIRES: [u32; 8] = [
+    0x174238, 0x10151d, 0xe9f4ff, 0xa6b5ca, 0xeeb85d, 0xc76d45, 0xb52e46, 0x4894c6,
+];
+fn cable(c: &Cfg, base: &mut Img, x: f32, y: f32, along: f32, vertical: bool) {
+    if c.wire == 0 {
+        return;
+    }
+    let width = c.wire_width as f32 * if vertical { 0.65 } else { 1. };
+    let alpha = c.wire_alpha as f32 / 100.;
+    let color = WIRES[c.wire_color as usize];
+    let shift = if c.wire == 3 {
+        (along * 0.65).sin() * width * 0.5
+    } else {
+        0.
+    };
+    let pixel = |img: &mut Img, d: f32, col, opacity| {
+        let (xx, yy) = if vertical { (x + d, y) } else { (x, y + d) };
+        img.ellipse(
+            xx,
+            yy,
+            if vertical {
+                (width * 0.5).max(0.6)
+            } else {
+                0.85
+            },
+            if vertical {
+                0.85
+            } else {
+                (width * 0.5).max(0.6)
+            },
+            col,
+            opacity,
+        );
+    };
+    if c.wire == 2 && (along as i32) % 12 >= 8 {
+        return;
+    }
+    if c.wire == 3 {
+        pixel(base, -shift, mix(color, 0xeaf8ff, 125), alpha);
+    }
+    pixel(base, shift, color, alpha);
+    if width >= 2. && !vertical {
+        base.dot(
+            x.round() as i32,
+            (y + shift - width * 0.18).round() as i32,
+            0xffffff,
+            0.22 * alpha,
+        )
+    }
+}
+
+// Keep empty margins out of the actual Windows bitmaps, even for detached strands.
+pub fn strands(c: &Cfg, w: i32, h: i32) -> Vec<(Art, i32, i32)> {
+    let mut result = vec![];
+    if c.lights == 0 {
+        return result;
+    }
+    for side in 0..4 {
+        if c.sides & (1 << side) == 0 {
+            continue;
+        }
+        let (inset, len, pos) = c.side_settings(side);
+        let (axis, cross) = if side < 2 { (w, h) } else { (h, w) };
+        let length = ((axis * len + 50) / 100).max(1);
+        let start = (axis - length) * pos / 100;
+        let mut a = garland(c, length, side);
+        let depth = if side < 2 { a.base.h } else { a.base.w };
+        let (pad, outer) = a.offset;
+        let distance = (cross - (depth - outer)).max(0) * inset / 100;
+        let inward = if side % 2 == 0 {
+            distance - outer
+        } else {
+            cross - depth + outer - distance
+        };
+        let (x, y) = if side < 2 {
+            (start - pad, inward)
+        } else {
+            (inward, start - pad)
+        };
+        // Only discard pixels outside the selected monitor, never the halo
+        // in a free margin or at the ends of a shortened wire.
+        let left = (-x).max(0);
+        let top = (-y).max(0);
+        let width = (w - x).min(a.base.w) - left;
+        let height = (h - y).min(a.base.h) - top;
+        if width < 1 || height < 1 {
+            continue;
+        }
+        if width != a.base.w || height != a.base.h {
+            let mut cropped = Img::new(width, height);
+            for row in 0..height {
+                let src = ((row + top) * a.base.w + left) as usize;
+                let dst = (row * width) as usize;
+                cropped.p[dst..dst + width as usize]
+                    .copy_from_slice(&a.base.p[src..src + width as usize]);
+            }
+            for lamp in &mut a.lamps {
+                lamp.x -= left;
+                lamp.y -= top;
+            }
+            a.base = cropped;
+            a.offset = if side < 2 {
+                (pad - left, outer - top)
+            } else {
+                (pad - top, outer - left)
+            };
+        }
+        result.push((a, x + left, y + top))
+    }
+    result
+}
+
 pub fn garland(c: &Cfg, w: i32, side: i32) -> Art {
-    let z = [0.72, 1., 1.43][c.bulb_size as usize];
-    let h = ([51., 51., 80., 51.][c.garland as usize] * z) as i32;
-    let mut base = Img::new(w, h);
+    let z: f32 = [0.72, 1., 1.43][c.bulb_size as usize];
+    let radius = match c.garland {
+        2 => 2.7,
+        3 => 6.5,
+        4 => 4.,
+        5 => 6.,
+        _ => 4.5,
+    } * z;
+    let pad = (radius * 5.).ceil() as i32 + 5;
+    let outer = pad.max(if c.garland == 1 { 32 } else { 0 });
+    let anchor = outer as f32
+        + if c.garland == 1 {
+            15. * z
+        } else {
+            3.0_f32.max(c.wire_width as f32)
+        };
+    let drop = c.drop_length() as f32;
+    let h = (anchor + c.sag as f32 + drop + 32. * z + pad as f32).ceil() as i32;
+    let mut base = Img::new(w + pad * 2, h);
     let mut lamps = vec![];
     let mut rng = Rng(431);
-    let span = w as f32 / (w as f32 / (310. * z)).round().max(1.);
-    let cord = |x: f32| {
-        z * (3. + (if c.garland == 1 { 8. } else { 0. }) + (1. - (x * TAU / span).cos()) * 5.)
-    };
+    let span = w as f32 / (w as f32 / c.span as f32).round().max(1.);
+    let cord = |x: f32| anchor + (1. - (x * TAU / span).cos()) * c.sag as f32 * 0.5;
+    // Sampling along steep slopes avoids gaps even at maximum sag.
+    let mut last_y = cord(0.);
     for i in 0..w {
-        let x = i as f32;
-        let y = cord(x);
-        base.ellipse(x, y, 1.1, 1.35 * z, 0x10282a, 0.98);
-        base.dot(i, y as i32, 0xa3aa7b, 0.44);
+        let x = (i + pad) as f32;
+        let y = cord(i as f32);
+        let samples = (y - last_y).abs().ceil().max(1.) as i32;
+        for j in 1..=samples {
+            let f = j as f32 / samples as f32;
+            cable(
+                c,
+                &mut base,
+                x - 1. + f,
+                last_y + (y - last_y) * f,
+                i as f32,
+                false,
+            );
+        }
+        last_y = y;
         if c.garland == 1 {
             for a in [-1., 1.] {
                 let u = x + (10. + rng.rand() * 11.) * z;
@@ -452,40 +596,115 @@ pub fn garland(c: &Cfg, w: i32, side: i32) -> Art {
             }
         }
     }
-    let n = (w as f32 * (c.density as f32 / 100.) / (if c.garland == 2 { 29. } else { 39. } * z))
+    let spacing = match c.garland {
+        2 => 29.,
+        4 => 26.,
+        _ => 39.,
+    };
+    let n = (w as f32 * c.density as f32 / (100. * spacing * z))
         .round()
         .max(1.) as i32;
     for i in 0..n {
-        let x = (i as f32 + 0.5) * w as f32 / n as f32;
-        // Let the horizontal strand own the corners of a four-sided frame.
-        if c.edges == 2
-            && side >= 2
-            && x.min(w as f32 - x) < (if c.garland == 2 { 63. } else { 34. }) * z
-        {
-            continue;
+        let at = (i as f32 + 0.5) * w as f32 / n as f32;
+        if side >= 2 && w > 160 && c.side_settings(side).1 == 100 {
+            let near = if at < w as f32 * 0.5 { 0 } else { 1 };
+            let (inset, len, _) = c.side_settings(near);
+            if c.sides & (1 << near) != 0
+                && inset == 0
+                && len == 100
+                && c.side_settings(side).0 == 0
+                && at.min(w as f32 - at) < (drop + 20. * z).min(w as f32 * 0.23)
+            {
+                continue;
+            }
         }
-        let y = cord(x);
+        let x = at + pad as f32;
+        let y = cord(at);
         let col = COLORS[c.color as usize][i as usize % 5];
+        let factor = match c.lengths {
+            1 => {
+                if i % 2 == 0 {
+                    1.
+                } else {
+                    0.50
+                }
+            }
+            2 => 0.25 + 0.75 * rng.rand(),
+            _ if c.garland == 2 => [1., 0.5, 0.75, 0.25, 0.75, 0.50][i as usize % 6],
+            _ => 1.,
+        };
+        let length = drop * factor;
+        let d = y + length + if c.garland == 1 { 5. * z } else { 0. };
+        if d > y && c.wire != 0 {
+            for j in 0..=(d - y).ceil() as i32 {
+                cable(c, &mut base, x, y + j as f32, j as f32, true)
+            }
+        }
         if c.garland == 2 {
-            let a = [4, 2, 3, 1, 3, 2][i as usize % 6];
-            base.line(x, y, x, y + 14. * z * a as f32, 0x9ddce6, 0.75);
-            for j in 1..=a {
-                let yy = y + 14. * z * j as f32;
+            let count = (length / (14. * z)).round().clamp(1., 10.) as i32;
+            for j in 1..=count {
+                let yy = y + length * j as f32 / count as f32;
                 base.ellipse(x, yy, 2. * z, 3. * z, col, 1.);
                 lamps.push(Light {
-                    x: x as i32,
-                    y: yy as i32,
-                    r: (2.7 * z) as i32,
+                    x: x.round() as i32,
+                    y: yy.round() as i32,
+                    r: (2.7 * z).round() as i32,
                     k: i as usize,
                     star: false,
-                })
+                });
             }
             continue;
         }
-        let d = y + z * (if c.garland == 1 { 14. } else { 9. }) + z * rng.rand() * 3.;
+        if c.garland == 4 || c.garland == 5 {
+            let r = radius;
+            let (x, y) = (x.round(), d.round());
+            if c.garland == 4 {
+                base.ellipse(x, y, r + 0.7, r + 0.7, mix(col, 0x0b1324, 105), 1.);
+                base.ellipse(x, y, r, r, col, 1.);
+                base.ellipse(
+                    x - r * 0.28,
+                    y - r * 0.33,
+                    r * 0.25,
+                    r * 0.25,
+                    0xfff9e8,
+                    0.93,
+                );
+            } else {
+                let t = 1.38 * r;
+                for k in 0..10 {
+                    let vertex = |i: i32| {
+                        let a = i as f32 * PI / 5. - PI / 2.;
+                        let d = if i % 2 == 0 { t } else { 0.47 * t };
+                        (d * a.cos(), d * a.sin())
+                    };
+                    let (ax, ay) = vertex(k);
+                    let (bx, by) = vertex(k + 1);
+                    let color = mix(col, 0xfff2c3, if k % 2 == 0 { 45 } else { 145 });
+                    for j in 0..=12 {
+                        let f = j as f32 / 12.;
+                        base.line(
+                            x,
+                            y,
+                            x + ax + (bx - ax) * f,
+                            y + ay + (by - ay) * f,
+                            color,
+                            1.,
+                        );
+                    }
+                }
+            }
+            lamps.push(Light {
+                x: x as i32,
+                y: y as i32,
+                r: r.round() as i32,
+                k: i as usize,
+                star: false,
+            });
+            continue;
+        }
         let r = if c.garland == 3 { 6.5 * z } else { 4.5 * z };
         let ry = if c.garland == 3 { r } else { 7. * z };
-        base.line(x, y, x, d, 0x2b3c31, 1.);
+
         base.ellipse(x, d - 4. * z, 3.3 * z, 4. * z, 0x1c302c, 1.);
         for j in 0..3 {
             base.line(
@@ -534,59 +753,17 @@ pub fn garland(c: &Cfg, w: i32, side: i32) -> Art {
             star: false,
         });
     }
-    // Screen edges deliberately clip outward. Grow the inward edge before
-    // rotating, so the soft fade reaches zero on every orientation.
     let depth = lamps
         .iter()
-        .map(|v| v.y + 5 * v.r + 2)
+        .map(|l| l.y + l.r * 5 + 3)
         .max()
-        .unwrap_or(h)
-        .max(h);
+        .unwrap_or(1)
+        .max((anchor + c.sag as f32 + if c.garland == 1 { 21. * z } else { 7. }).ceil() as i32);
     base.p.resize((base.w * depth) as usize, 0);
     base.h = depth;
-    Art::new(base, lamps).rotate(side)
-}
-pub fn snowflake(c: &Cfg, index: usize) -> Img {
-    let kind = if c.kind == 0 {
-        [1, 2, 1, 3, 1, 2][index % 6]
-    } else {
-        c.kind
-    };
-    let f = [0.7, 1., 1.55][c.size as usize];
-    let r = ((if kind == 1 {
-        5. + (index % 5) as f32 * 1.6
-    } else {
-        2. + (index % 4) as f32 * 1.45
-    }) * f)
-        .ceil();
-    let n = r as i32 * 2 + 5;
-    let mut img = Img::new(n, n);
-    let o = (n / 2) as f32;
-    if kind == 1 {
-        for k in 0..6 {
-            let ang = k as f32 * PI / 3. + index as f32 * 0.35;
-            let (dy, dx) = ang.sin_cos();
-            img.line(o, o, o + dx * r, o + dy * r, 0xf3fdff, 1.);
-            for d in [-1., 1.] {
-                let (ey, ex) = (ang + d * 0.86).sin_cos();
-                for t in [0.34, 0.65] {
-                    let x = o + dx * r * t;
-                    let y = o + dy * r * t;
-                    img.line(x, y, x + ex * r * 0.33, y + ey * r * 0.33, 0xe9faff, 1.);
-                }
-            }
-        }
-        img.halo(o as i32, o as i32, (r * 0.54) as i32, 0xf5fdff, 0.83)
-    } else {
-        img.halo(o as i32, o as i32, r as i32 + 1, 0xffffff, 1.);
-        if kind == 2 {
-            img.ellipse(o, o, r * 0.41, r * 0.41, 0xffffff, 0.84)
-        }
-    }
-    for v in &mut img.p {
-        *v = mix(0, *v, (c.alpha as u32 * (75 + index as u32 % 4 * 8)) / 100)
-    }
-    img
+    let mut result = Art::new(base, lamps).rotate(side);
+    result.offset = (pad, outer);
+    result
 }
 pub fn drift(w: i32, phase: i32) -> Img {
     let mut a = Img::new(w, 38);

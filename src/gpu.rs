@@ -1,5 +1,5 @@
-// One immutable DirectComposition surface per snowflake design. Only translations
-// change each tick, no full-screen texture uploads or software D3D fallback.
+// One immutable DirectComposition surface per snowflake design. A sparse snowfall may
+// rebind a visual offscreen. No full-screen uploads or software D3D fallback.
 use crate::{art::Img, weather::Weather};
 use windows::{
     core::{Interface, Result},
@@ -15,9 +15,11 @@ use windows::{
 };
 pub struct Scene {
     dev: IDCompositionDevice,
+    context: ID3D11DeviceContext,
     _target: IDCompositionTarget,
     _root: IDCompositionVisual,
     flakes: Vec<IDCompositionVisual>,
+    textures: Vec<IDCompositionSurface>,
 }
 impl Scene {
     pub unsafe fn new(hwnd: *mut std::ffi::c_void, imgs: &[Img], n: usize) -> Result<Self> {
@@ -38,6 +40,29 @@ impl Scene {
         let dev: IDCompositionDevice = DCompositionCreateDevice(&dx)?;
         let target = dev.CreateTargetForHwnd(HWND(hwnd), true)?;
         let root = dev.CreateVisual()?;
+        let surfaces = Self::upload(&dev, &ct, imgs)?;
+        let mut flakes = Vec::with_capacity(n);
+        for i in 0..n {
+            let visual = dev.CreateVisual()?;
+            visual.SetContent(&surfaces[i % imgs.len()])?;
+            root.AddVisual(&visual, true, None)?;
+            flakes.push(visual)
+        }
+        target.SetRoot(&root)?;
+        Ok(Self {
+            dev,
+            _target: target,
+            context: ct,
+            _root: root,
+            flakes,
+            textures: surfaces,
+        })
+    }
+    unsafe fn upload(
+        dev: &IDCompositionDevice,
+        ct: &ID3D11DeviceContext,
+        imgs: &[Img],
+    ) -> Result<Vec<IDCompositionSurface>> {
         let mut surfaces = vec![];
         for im in imgs {
             let (w, h) = (im.w as u32, im.h as u32);
@@ -64,22 +89,21 @@ impl Scene {
             surface.EndDraw()?;
             surfaces.push(surface);
         }
-        let mut flakes = Vec::with_capacity(n);
-        for i in 0..n {
-            let visual = dev.CreateVisual()?;
-            visual.SetContent(&surfaces[i % imgs.len()])?;
-            root.AddVisual(&visual, true, None)?;
-            flakes.push(visual)
+        Ok(surfaces)
+    }
+    pub unsafe fn restyle(&mut self, imgs: &[Img]) -> Result<()> {
+        let textures = Self::upload(&self.dev, &self.context, imgs)?;
+        for (i, v) in self.flakes.iter().enumerate() {
+            v.SetContent(&textures[i % textures.len()])?;
         }
-        target.SetRoot(&root)?;
-        Ok(Self {
-            dev,
-            _target: target,
-            _root: root,
-            flakes,
-        })
+        self.dev.Commit()?;
+        self.textures = textures;
+        Ok(())
     }
     pub unsafe fn update(&self, w: &Weather) -> Result<()> {
+        for &(i, tex) in &w.changes {
+            self.flakes[i].SetContent(&self.textures[tex])?;
+        }
         for (v, s) in self.flakes.iter().zip(&w.drops) {
             v.SetOffsetX2(s.x)?;
             v.SetOffsetY2(s.y)?;

@@ -1,19 +1,30 @@
 <div align="center">
+  <p><b>Русский</b>　·　<a href="README.en.md">English</a></p>
   <img src="docs/images/logo.png" width="100" alt="Зимний логотип Wanned">
   <h1>Wanned Christmas</h1>
   <p><b>Бесплатная альтернатива Christmas Elf на Rust для Windows 10 и 11</b></p>
+  <p>A free, lightweight Christmas Elf alternative for Windows, built with Rust. <a href="README.en.md">Read in English →</a></p>
   <p>
-    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.1.0/Wanned-Christmas-1.1-Setup-x64.exe"><b>Скачать установщик x64</b></a>　·　
-    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.1.0/Wanned-Christmas-1.1-Portable-x64.zip"><b>Скачать Portable x64</b></a>　·　
-    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/tag/v1.1.0">Релиз 1.1</a>
+    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.2.0/Wanned-Christmas-1.2-Setup-x64.exe"><b>Скачать установщик x64</b></a>　·　
+    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.2.0/Wanned-Christmas-1.2-Portable-x64.zip"><b>Скачать Portable x64</b></a>　·　
+    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/tag/v1.2.0">Релиз 1.2</a>
   </p>
-  <a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.1.0/Wanned-Christmas-1.1-Demo.mp4"><img src="docs/images/demo.gif" width="800" alt="Снег, тёплые огни и две ёлки на фоне зимней бухты"></a>
-  <p><a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.1.0/Wanned-Christmas-1.1-Demo.mp4">Скачать видео с демонстрацией оформления и настроек · MP4 · 24 с</a></p>
+  <a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.2.0/Wanned-Christmas-1.2-Demo.mp4"><img src="docs/images/demo.gif" width="800" alt="Снег, тёплые огни и две ёлки на фоне зимней бухты"></a>
+  <p><a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.2.0/Wanned-Christmas-1.2-Demo.mp4">Что нового в 1.2 · Скачать видео · MP4 · 42 с · RU + EN</a></p>
 </div>
 
 Снег, ёлку и гирлянды можно включать по отдельности. Для анимации снега Wanned Christmas использует DirectComposition и обновляет только координаты снежинок. Интенсивность снегопада и частоту обновления огней можно настроить независимо друг от друга.
 
 Программа работает локально. В ней нет рекламы, телеметрии, музыки и звуков. Фон на видео можно выбрать в настройках. При запуске обои остаются прежними.
+
+## Новое в 1.2
+
+- **Снежинки.** Открой «Снег» → «Формы снежинок». Выбери одну форму, собери свой набор из любых форм или включи все 16 сразу. При переходе в «Одну форму» твой набор сохранится.
+- **Гирлянды.** Расположи огоньки на любой комбинации сторон. Для каждой задай длину, отступ от края и сдвиг. Попробуй круглые огоньки прямо на проводе или звёздочки на подвесах разной длины.
+- **Счётчик.** В «Эффектах» выбери дату, угол и стиль. Есть три цветных карточки и компактная строка. В день праздника появится поздравление.
+- **Язык.** При русском или белорусском интерфейсе Windows программа и установщик открываются на русском, в остальных случаях на английском. В самой программе язык можно сменить через «Система» → «Язык».
+
+[Смотреть демонстрацию на GitHub](https://github.com/Pupokman/Wanned-Christmas/releases/tag/v1.2.0) · Снежинки с 0:03 · Расположение с 0:12 · Провод с 0:21 · Счётчик с 0:30
 
 ## Первые пять минут
 
@@ -36,10 +47,17 @@
 | [Гирлянды](docs/images/garlands.png) | [Подсветка](docs/images/lights.png) |
 | --- | --- |
 | [![Выбор типа и плотности гирлянды](docs/images/garlands.png)](docs/images/garlands.png) | [![Отдельные настройки звезды, веток и гирлянды](docs/images/lights.png)](docs/images/lights.png) |
-| Лампочки, хвойные ветки, бахрома или шарики. Плотность от 25 до 250%. Сверху, по бокам, сверху и снизу или по всему периметру. | Для звезды, огоньков на ветках и гирлянды можно отдельно выбрать палитру, анимацию, яркость и скорость. |
+| Лампочки, хвойные ветки, бахрома, шарики, круглые огоньки и звёздочки. Плотность от 25 до 250%. | Для звезды, огоньков на ветках и гирлянды можно отдельно выбрать палитру, анимацию, яркость и скорость. |
 | **[Снег](docs/images/snow.png)** | **[Дополнительные эффекты](docs/images/effects.png)** |
 | [![Настройки снегопада](docs/images/snow.png)](docs/images/snow.png) | [![Счётчик и оформление рабочего стола](docs/images/effects.png)](docs/images/effects.png) |
 | Ветер меняет силу и направление. Можно выбрать размер снежинок, скорость падения и прозрачность, добавить иней и сугроб. | Обратный отсчёт до Нового года или Рождества, след за курсором и зимние обои. |
+
+| **[Расположение](docs/images/placement.png)** | **[Провод и подвесы](docs/images/wire.png)** |
+| --- | --- |
+| [![Настройка каждой стороны](docs/images/placement.png)](docs/images/placement.png) | [![Цвет, толщина, провисание и длина подвесов](docs/images/wire.png)](docs/images/wire.png) |
+| Включи любую из 15 комбинаций сторон. Чтобы сдвинуть гирлянду вдоль края, сначала уменьши длину полосы. | Настрой цвет, толщину и прозрачность провода или скрой его. Провисание и шаг дуг задают изгиб провода, длина подвесов задаёт расстояние от него до ламп. |
+
+[![Галерея из 16 форм снежинок с выбором любого набора](docs/images/flakes.png)](docs/images/flakes.png)
 
 Кадры и видео созданы средствами отрисовки программы. Системная рамка окна Windows скрыта.
 
@@ -60,13 +78,14 @@
 
 ## Управление и обновление
 
+- **Точная настройка.** Выбери ползунок клавишей Tab, меняй значение стрелками. Home и End задают минимум и максимум. Esc возвращает на предыдущий экран или закрывает настройки.
 - **Автозапуск** включается и отключается в разделе «Система». При входе в Windows оформление запустится без окна настроек. Для такого же ручного запуска используй `WannedChristmas.exe --tray`.
 - **Настройки и позиция ёлки** сохраняются в `%LOCALAPPDATA%\WannedChristmas\settings.ini`. Обе сборки используют один профиль. При переходе с Portable отключи автозапуск старой копии и при необходимости включи его в установленной.
 - **Работа с несколькими экранами.** Выбери один монитор для оформления. Чтобы украшения оставались видны поверх полноэкранного окна, отключи паузу при полноэкранном показе.
 - **Если не видно снега**, включи режим совместимости. В нём доступно до 48 снежинок и до 15 кадров/с.
 - **Для выхода** нажми правой кнопкой на W → «Выход». Установленную версию можно удалить через параметры Windows. Файл настроек останется на месте.
 
-Сборки без цифровой подписи. Для проверки скачанных файлов доступны [контрольные суммы SHA-256](https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.1.0/SHA256SUMS.txt).
+Сборки без цифровой подписи. Для проверки скачанных файлов доступны [контрольные суммы SHA-256](https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.2.0/SHA256SUMS.txt).
 
 [Подробная инструкция](README-RU.txt) · [Сборка приложения и установщика](BUILD.md) · [Сторонние компоненты](ThirdParty.txt) · [Сообщить об ошибке](https://github.com/Pupokman/Wanned-Christmas/issues)
 

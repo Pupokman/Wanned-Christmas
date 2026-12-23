@@ -38,8 +38,9 @@ pub enum Action {
     Id(u32),
     Set(fn(&mut Cfg, i32), i32),
     Tab(i32),
+    Side(i32),
     Group(i32),
-    Slide(fn(&mut Cfg, i32), i32, i32, i32),
+    Slide(fn(&mut Cfg, i32), i32, i32, i32, i32),
     Close,
 }
 type Rect = (i32, i32, i32, i32);
@@ -96,10 +97,13 @@ fn rounded(im: &mut Img, (x, y, w, h): Rect, r: i32, color: u32) {
 }
 impl Canvas {
     fn new() -> Self {
+        Self::sized(W, H)
+    }
+    fn sized(w: i32, h: i32) -> Self {
         let load =
             |b: &'static [u8]| Font::from_bytes(b, fontdue::FontSettings::default()).unwrap();
         Self {
-            im: Img::new(W, H),
+            im: Img::new(w, h),
             font: [
                 load(include_bytes!("../assets/400Regular.ttf")),
                 load(include_bytes!("../assets/700Bold.ttf")),
@@ -118,6 +122,14 @@ impl Canvas {
         bold: bool,
         center: bool,
     ) {
+        let s = crate::locale::tr(s);
+        #[cfg(test)]
+        if !crate::locale::ru() {
+            assert!(
+                !s.chars().any(|x| ('А'..='я').contains(&x)) || s == "Русский",
+                "missing translation: {s}"
+            )
+        }
         let f = &self.font[bold as usize];
         let mut size = sz as f32;
         let measure = |size: f32| {
@@ -218,7 +230,10 @@ impl Canvas {
         self.rect((x, y - 2, width, 5), 2, 0x394761);
         self.rect((x, y - 2, u, 5), 2, ACC);
         self.im.ellipse((x + u) as f32, y as f32, 8., 8., ACC, 1.);
-        self.bind((x, y - 15, width + 1, 30), Action::Slide(set, lo, hi, step));
+        self.bind(
+            (x, y - 15, width + 1, 30),
+            Action::Slide(set, lo, hi, step, value),
+        );
         self.btn(
             (946, y - 15, 28, 30),
             "−",
@@ -294,6 +309,8 @@ struct Scene {
     weather: Weather,
     flakes: Vec<Img>,
     last: Option<Cfg>,
+    timer: Option<Img>,
+    timer_key: Option<(i32, i32, i32, Option<[i32; 3]>)>,
 }
 impl Scene {
     fn new() -> Self {
@@ -311,6 +328,8 @@ impl Scene {
             weather: Weather::new(0, PW, PH),
             flakes: vec![],
             last: None,
+            timer: None,
+            timer_key: None,
         }
     }
     fn sync(&mut self, c: &Cfg) {
@@ -327,43 +346,33 @@ impl Scene {
             self.tree = (c.tree == 1)
                 .then(|| Sprite::new(art::tree(c, w, h), (PW - w) / 2, PH - h - 38, true));
         }
-        if old.map(|v| {
-            (
-                v.garland,
-                v.edges,
-                v.lights,
-                v.bulb_size,
-                v.color,
-                v.density,
-            )
-        }) != Some((
-            c.garland,
-            c.edges,
-            c.lights,
-            c.bulb_size,
-            c.color,
-            c.density,
-        )) {
-            self.edges.clear();
-            if c.lights == 1 {
-                for side in match c.edges {
-                    1 => 0..2,
-                    2 => 0..4,
-                    3 => 2..4,
-                    _ => 0..1,
-                } {
-                    let a = art::garland(c, if side < 2 { PW } else { PH }, side);
-                    let x = if side == 3 { PW - a.base.w } else { 0 };
-                    let y = if side == 1 { PH - a.base.h } else { 0 };
-                    self.edges.push(Sprite::new(a, x, y, false));
-                }
+        if !old.is_some_and(|o| o.same_strands(c)) {
+            let mut preview = c.clone();
+            // Keep the full range of custom drops and waves visible on the small preview.
+            preview.sag = preview.sag.min(24) + (preview.sag - 24).max(0) / 3;
+            for v in [&mut preview.pendant, &mut preview.fringe, &mut preview.bead] {
+                *v = (*v).min(36) + (*v - 36).max(0) / 4;
             }
+            preview.span = (c.span / 2).max(64);
+            self.edges = art::strands(&preview, PW, PH)
+                .into_iter()
+                .map(|(a, x, y)| Sprite::new(a, x, y, false))
+                .collect();
         }
-        if old.map(|v| (v.kind, v.size, v.alpha, v.count, v.snow))
-            != Some((c.kind, c.size, c.alpha, c.count, c.snow))
+        if old.map(|v| (v.active_shapes(), v.size, v.alpha, v.count, v.snow))
+            != Some((c.active_shapes(), c.size, c.alpha, c.count, c.snow))
         {
-            self.flakes = (0..12).map(|i| art::snowflake(c, i)).collect();
-            self.weather = Weather::new(if c.snow == 1 { (c.count / 2).max(4) } else { 0 }, PW, PH)
+            let n = if c.snow == 1 { (c.count / 2).max(4) } else { 0 };
+            if n == 0 {
+                self.flakes.clear()
+            } else {
+                self.flakes = crate::flakes::sprites(c)
+            }
+            if self.weather.drops.len() != n as usize {
+                self.weather = Weather::new(n, PW, PH)
+            } else {
+                self.weather.reset_sprites()
+            }
         }
         self.bg.p.copy_from_slice(&self.wall.p);
         if c.frost != 0 {
@@ -380,7 +389,24 @@ impl Scene {
         if c.drift != 0 && c.snow != 0 {
             paste(&mut self.bg, &art::drift(PW, 7), 0, PH - 38)
         }
+        self.refresh_clock(c);
         self.last = Some(c.clone())
+    }
+    fn refresh_clock(&mut self, c: &Cfg) -> bool {
+        let key = (c.countdown != 0).then(|| {
+            (
+                c.countdown,
+                c.clock_style,
+                c.lang,
+                crate::time_left(c.countdown),
+            )
+        });
+        if key == self.timer_key {
+            return false;
+        }
+        self.timer = key.map(|(_, _, _, time)| countdown_card(c, time));
+        self.timer_key = key;
+        true
     }
     fn frame(&mut self, d: &mut Img, c: &Cfg, t: f32, dt: f32) {
         let o = &mut self.frame;
@@ -389,13 +415,27 @@ impl Scene {
             a.draw(o, c, t)
         }
         self.weather.step(c, dt, PW, PH);
-        for (i, f) in self.weather.drops.iter().enumerate() {
+        for f in &self.weather.drops {
             if f.y >= c.margin as f32 * 0.36 {
-                paste(o, &self.flakes[i % 12], f.x as i32, f.y as i32)
+                paste(
+                    o,
+                    &self.flakes[f.sprite % self.flakes.len()],
+                    f.x as i32,
+                    f.y as i32,
+                )
             }
         }
         if let Some(a) = &mut self.tree {
             a.draw(o, c, t)
+        }
+        if let Some(card) = &self.timer {
+            let x = if c.corner % 2 == 0 {
+                12
+            } else {
+                PW - card.w - 12
+            };
+            let y = if c.corner < 2 { PH - card.h - 26 } else { 34 };
+            paste(o, card, x, y)
         }
         for y in 0..PH {
             let dy = (15 - y.min(PH - y - 1)).max(0);
@@ -411,8 +451,10 @@ pub struct Editor {
     canvas: Canvas,
     logo: Img,
     thumbs: Vec<Img>,
+    icons: Vec<Img>,
     scene: Scene,
     pub tab: i32,
+    pub side: i32,
     pub group: i32,
     pub selected: Option<usize>,
     pub dragging: Option<usize>,
@@ -437,8 +479,10 @@ impl Editor {
             canvas: Canvas::new(),
             logo: png(include_bytes!("../assets/logo.png")),
             thumbs,
+            icons: Vec::new(),
             scene: Scene::new(),
             tab: 0,
+            side: 0,
             group: 0,
             selected: None,
             dragging: None,
@@ -457,11 +501,14 @@ impl Editor {
         let Some(&Hit((l, _, w, _), a)) = self.canvas.hits.get(k) else {
             return Action::Id(0);
         };
-        if let Action::Slide(set, lo, hi, step) = a {
+        if let Action::Slide(set, lo, hi, step, value) = a {
             if x.is_some() {
                 self.dragging = Some(k);
             }
             let p = (x.unwrap_or(l + w / 2) - l).clamp(0, w - 1);
+            if x.is_none() {
+                return Action::Set(set, value);
+            }
             let raw = lo + (hi - lo) * p / (w - 1);
             return Action::Set(
                 set,
@@ -476,6 +523,19 @@ impl Editor {
         }
         a
     }
+    pub fn adjust(&self, direction: i32) -> Option<Action> {
+        let Hit(_, Action::Slide(set, lo, hi, step, value)) =
+            *self.canvas.hits.get(self.selected?)?
+        else {
+            return None;
+        };
+        let v = match direction {
+            -2 => lo,
+            2 => hi,
+            _ => (value + direction * step).clamp(lo, hi),
+        };
+        Some(Action::Set(set, v))
+    }
     pub fn focus(&mut self, reverse: bool) {
         let count = self.canvas.hits.len();
         self.selected = Some(
@@ -484,6 +544,9 @@ impl Editor {
                     (i + if reverse { count - 1 } else { 1 }) % count
                 }),
         );
+    }
+    pub fn refresh_clock(&mut self, c: &Cfg) -> bool {
+        self.scene.refresh_clock(c)
     }
     pub fn animate(&mut self, c: &Cfg, t: f32, dt: f32) {
         self.scene.frame(&mut self.canvas.im, c, t, dt)
@@ -509,7 +572,9 @@ impl Editor {
         .into_iter()
         .enumerate()
         {
-            let on = self.tab == i as i32;
+            let on = self.tab == i as i32
+                || self.tab == 6 && i == 3
+                || matches!(self.tab, 7 | 8) && i == 1;
             d.txt(x, 35, w, name, 16, if on { ACC } else { MUTED }, on, true);
             if on {
                 d.rect((x + 10, 66, w - 20, 3), 1, ACC)
@@ -554,6 +619,9 @@ impl Editor {
             "Снег и ветер",
             "Дополнительные эффекты",
             "Система",
+            "Формы снежинок",
+            "Расположение",
+            "Провод и подвесы",
         ][self.tab as usize];
         d.txt(438, 106, 360, title, 23, FG, true, false);
         if self.tab == 5 {
@@ -665,15 +733,22 @@ impl Editor {
                 bar!(618, "Высота, пкс", height, 64, 1600, 16);
             }
             1 => {
-                for (i, name) in ["Лампочки", "Хвойные ветки", "Световая бахрома", "Шарики"]
-                    .into_iter()
-                    .enumerate()
+                for (i, name) in [
+                    "Лампочки",
+                    "Хвойные ветки",
+                    "Световая бахрома",
+                    "Шарики",
+                    "Круглые огоньки",
+                    "Звёздочки",
+                ]
+                .into_iter()
+                .enumerate()
                 {
                     let i = i as i32;
-                    let x = 438 + i % 2 * 313;
-                    let y = 135 + i / 2 * 113;
+                    let x = 438 + i % 3 * 209;
+                    let y = 135 + i / 3 * 113;
                     d.tile(
-                        (x, y, 305, 104),
+                        (x, y, 200, 104),
                         c.garland == i,
                         name,
                         Set(
@@ -686,30 +761,76 @@ impl Editor {
                     );
                     let q = Cfg {
                         garland: i,
-                        bulb_size: 1,
+                        color: c.color,
                         pattern: c.pattern.max(1),
-                        ..c.clone()
+                        bulb_size: 1,
+                        density: 115,
+                        span: 165,
+                        fringe: 46,
+                        wire: c.wire,
+                        wire_color: c.wire_color,
+                        wire_alpha: c.wire_alpha,
+                        wire_width: c.wire_width,
+                        ..Cfg::default()
                     };
-                    let a = art::garland(&q, 248, 0);
+                    let a = art::garland(&q, 158, 0);
                     let mut b = a.base.clone();
                     a.paint(&mut b, &q, 0.7, false);
-                    paste(&mut d.im, &b, x + 26, y + 3);
+                    // Clip only this catalogue thumbnail. The live preview uses the full glow.
+                    for j in 0..70 {
+                        let yy = j + a.offset.1
+                            - match i {
+                                4 => 19,
+                                5 => 10,
+                                2 => 2,
+                                _ => 7,
+                            };
+                        if yy < 0 || yy >= b.h {
+                            continue;
+                        }
+                        for k in 0..182 {
+                            let xx = k + a.offset.0 - 12;
+                            if xx < 0 || xx >= b.w {
+                                continue;
+                            }
+                            let pix = b.p[(yy * b.w + xx) as usize];
+                            let alpha = pix >> 24;
+                            if alpha != 0 {
+                                let off = ((y + j + 5) * W + x + 9 + k) as usize;
+                                let bg = d.im.p[off];
+                                let f = |s: u32| {
+                                    ((((bg >> s) & 255) * (255 - alpha) / 255 + ((pix >> s) & 255))
+                                        .min(255))
+                                        << s
+                                };
+                                d.im.p[off] = 0xff000000 | f(0) | f(8) | f(16);
+                            }
+                        }
+                    }
                 }
-                choices!(
-                    392,
-                    "Положение",
-                    edges,
-                    "Сверху|Верх и низ|Все 4 стороны|По бокам"
-                );
+                d.label(438, 392, 147, "Положение");
+                for (idx, (name, value)) in [
+                    ("Сверху", 1),
+                    ("Верх и низ", 3),
+                    ("Все 4 стороны", 15),
+                    ("По бокам", 12),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    d.btn(
+                        (586 + idx as i32 * 119, 374, 114, 36),
+                        name,
+                        c.sides == value && c.lights == 1,
+                        Set(Cfg::set_sides, value),
+                    );
+                }
                 choices!(447, "Размер", bulb_size, "Мини|Обычный|Крупный");
                 palette!(504, color);
                 bar!(558, "Плотность, %", density, 25, 250, 5);
-                d.btn(
-                    (438, 592, 618, 41),
-                    "Анимация, яркость и скорость гирлянды",
-                    false,
-                    Group(2),
-                );
+                d.btn((438, 592, 200, 41), "Расположение", false, Tab(7));
+                d.btn((647, 592, 200, 41), "Провод и подвесы", false, Tab(8));
+                d.btn((856, 592, 200, 41), "Подсветка", false, Group(2));
             }
             2 => {
                 d.choice(
@@ -740,7 +861,20 @@ impl Editor {
                 );
             }
             3 => {
-                choices!(163, "Снежинки", kind, "Смесь|Кристаллы|Хлопья|Пушистые");
+                let picked = c.active_shapes();
+                let desc = if picked.count_ones() == 1 {
+                    crate::locale::tr(crate::flakes::NAMES[picked.trailing_zeros() as usize])
+                        .to_owned()
+                } else {
+                    crate::locale::selected(picked.count_ones())
+                };
+                d.label(438, 163, 144, "Снежинки");
+                d.btn(
+                    (586, 143, 470, 40),
+                    &format!("{}   ·   {desc}    ›", crate::locale::tr("Формы снежинок")),
+                    true,
+                    Tab(6),
+                );
                 choices!(219, "Размер", size, "Мелкий|Обычный|Крупный");
                 choices!(275, "Падение", speed, "Медленно|Обычно|Быстро|Метель");
                 choices!(331, "Порывы ветра", wind, "Штиль|Слабые|Умеренные|Сильные");
@@ -749,6 +883,207 @@ impl Editor {
                 bar!(502, "Отступ сверху, пкс", margin, 0, 1080, 10);
                 choices!(556, "Иней по углам", frost, "Нет|Лёгкий|Густой");
                 toggle!(438, 612, 310, "Сугробы у нижней границы", drift);
+            }
+            7 => {
+                d.btn((878, 88, 178, 36), "‹   Гирлянды", false, Tab(1));
+                d.txt(
+                    438,
+                    152,
+                    616,
+                    "Включите нужные стороны. Каждую можно настроить отдельно.",
+                    14,
+                    MUTED,
+                    false,
+                    false,
+                );
+                let side_names = ["Сверху", "Снизу", "Слева", "Справа"];
+                for (i, name) in side_names.iter().enumerate() {
+                    let i = i as i32;
+                    d.toggle(
+                        438 + 157 * i,
+                        195,
+                        141,
+                        name,
+                        c.lights != 0 && c.sides & (1 << i) != 0,
+                        Set(Cfg::toggle_side, i),
+                    );
+                }
+                d.rect((438, 226, 618, 1), 0, BORDER);
+                d.label(438, 255, 155, "Настроить");
+                d.choice((568, 236, 493, 38), "Верх|Низ|Лево|Право", self.side, Side);
+                macro_rules! position {
+                    ($inset:ident,$len:ident,$pos:ident) => {
+                        bar!(312, "Отступ от края, %", $inset, 0, 100, 1);
+                        bar!(371, "Длина полосы, %", $len, 1, 100, 1);
+                        bar!(430, "Сдвиг вдоль края, %", $pos, 0, 100, 1);
+                    };
+                }
+                match self.side {
+                    0 => {
+                        position!(top_inset, top_len, top_pos);
+                    }
+                    1 => {
+                        position!(bottom_inset, bottom_len, bottom_pos);
+                    }
+                    2 => {
+                        position!(left_inset, left_len, left_pos);
+                    }
+                    _ => {
+                        position!(right_inset, right_len, right_pos);
+                    }
+                }
+                let enabled = c.lights != 0 && c.sides & (1 << self.side) != 0;
+                let info = if !enabled {
+                    "Эта сторона выключена. Включите её переключателем выше."
+                } else if c.side_settings(self.side).1 == 100 {
+                    "Уменьшите длину полосы, чтобы сдвинуть её вдоль края."
+                } else if self.side < 2 {
+                    "Сдвиг от левого края к правому. 50% — по центру."
+                } else {
+                    "Сдвиг от верхнего края к нижнему. 50% — по центру."
+                };
+                d.txt(
+                    438,
+                    479,
+                    618,
+                    info,
+                    14,
+                    if enabled { MUTED } else { 0xfbd488 },
+                    false,
+                    false,
+                );
+                for (i, (name, value)) in [
+                    ("Сверху", 1),
+                    ("Верх и низ", 3),
+                    ("По бокам", 12),
+                    ("Весь экран", 15),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    d.btn(
+                        (438 + i as i32 * 157, 515, 147, 41),
+                        name,
+                        c.sides == value && c.lights != 0,
+                        Set(Cfg::set_sides, value),
+                    )
+                }
+                d.btn(
+                    (438, 589, 304, 41),
+                    "Сбросить отступы и длину",
+                    false,
+                    Set(Cfg::reset_position, 0),
+                );
+                d.btn((752, 589, 304, 41), "Провод и подвесы   ›", false, Tab(8));
+            }
+            8 => {
+                d.btn((878, 88, 178, 36), "‹   Гирлянды", false, Tab(1));
+                choices!(158, "Вид провода", wire, "Нет|Гладкий|Пунктир|Витой");
+                d.label(438, 208, 143, "Цвет провода");
+                for (i, &col) in art::WIRES.iter().enumerate() {
+                    let x = 586 + i as i32 * 59;
+                    let on = c.wire_color == i as i32;
+                    d.rect((x, 190, 53, 36), 9, if on { ACC } else { BORDER });
+                    d.rect((x + 2, 192, 49, 32), 8, CARD);
+                    d.rect((x + 8, 201, 37, 14), 7, col);
+                    d.bind((x, 190, 53, 36), Set(|s, v| s.wire_color = v, i as i32));
+                }
+                bar!(257, "Толщина, пкс", wire_width, 1, 6, 1);
+                bar!(304, "Непрозрачность, %", wire_alpha, 5, 100, 5);
+                bar!(351, "Провисание, пкс", sag, 0, 150, 1);
+                bar!(398, "Шаг дуг, пкс", span, 80, 1600, 10);
+                d.rect((438, 429, 618, 1), 0, BORDER);
+                match c.garland {
+                    2 => bar!(462, "Длина бахромы, пкс", fringe, 4, 240, 1),
+                    4 => bar!(462, "Длина подвеса, пкс", bead, 0, 240, 1),
+                    _ => bar!(462, "Длина подвеса, пкс", pendant, 0, 240, 1),
+                }
+                choices!(514, "Подвесы", lengths, "Обычные|Через один|Разные");
+                d.txt(
+                    438,
+                    558,
+                    618,
+                    "Провисание изгибает провод. Подвесы задают расстояние от него до огней.",
+                    13,
+                    MUTED,
+                    false,
+                    false,
+                );
+                d.btn(
+                    (438, 591, 304, 40),
+                    "Сбросить провод и подвесы",
+                    false,
+                    Set(|s, _| s.copy_wire(&Cfg::default()), 0),
+                );
+                d.btn((752, 591, 304, 40), "Расположение   ›", false, Tab(7));
+            }
+            6 => {
+                use crate::flakes::{self, ALL, CRYSTALS, SOFT};
+                if self.icons.is_empty() {
+                    self.icons = (0..flakes::NAMES.len())
+                        .map(|id| flakes::render(id, if id >= 12 { 19 } else { 24 }, 0., 255))
+                        .collect();
+                }
+                let mask = c.active_shapes();
+                d.btn((876, 88, 180, 36), "‹   Снег и ветер", false, Tab(3));
+                d.btn(
+                    (438, 136, 170, 36),
+                    "Одна форма",
+                    c.solo != 0,
+                    Set(|s, v| s.solo = v, mask.trailing_zeros() as i32 + 1),
+                );
+                d.btn(
+                    (616, 136, 177, 36),
+                    "Свой набор",
+                    c.solo == 0,
+                    Set(|s, _| s.solo = 0, 0),
+                );
+                if c.solo == 0 {
+                    d.txt(
+                        798,
+                        154,
+                        258,
+                        &crate::locale::selected(mask.count_ones()),
+                        14,
+                        ACC,
+                        true,
+                        true,
+                    );
+                } else {
+                    d.btn(
+                        (801, 136, 255, 36),
+                        "Начать набор с этой формы",
+                        false,
+                        Set(Cfg::set_mix, mask),
+                    );
+                }
+                for (i, name) in flakes::NAMES.iter().enumerate() {
+                    let x = 438 + (i % 4) as i32 * 157;
+                    let y = 184 + (i / 4) as i32 * 100;
+                    d.tile(
+                        (x, y, 147, 93),
+                        mask & (1 << i) != 0,
+                        name,
+                        Set(Cfg::choose, i as i32),
+                    );
+                    let img = &self.icons[i];
+                    paste(&mut d.im, img, x + (147 - img.w) / 2, y + 33 - img.h / 2);
+                }
+                for (i, (name, pattern)) in [
+                    ("Все формы", ALL),
+                    ("Кристаллы", CRYSTALS),
+                    ("Мягкий снег", SOFT),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    d.btn(
+                        (438 + i as i32 * 209, 591, 200, 39),
+                        name,
+                        c.solo == 0 && mask == pattern,
+                        Set(Cfg::set_mix, pattern),
+                    );
+                }
             }
             4 => {
                 choices!(164, "За курсором", cursor, "Нет|Снежинки|Золото|Цветные");
@@ -764,7 +1099,12 @@ impl Editor {
                     corner,
                     "Слева внизу|Справа внизу|Слева вверху|Справа вверху"
                 );
-                d.txt(438, 352, 580, "Рабочий стол", 19, FG, true, false);
+                choices!(
+                    339,
+                    "Стиль счётчика",
+                    clock_style,
+                    "Полярный|Янтарь|Лиловый|Компактный"
+                );
                 toggle!(438, 403, 300, "Ёлка под окнами", desktop);
                 d.btn(
                     (762, 383, 294, 40),
@@ -797,6 +1137,12 @@ impl Editor {
             }
             _ => {
                 d.label(438, 155, 170, "Монитор");
+                d.choice(
+                    (866, 137, 195, 36),
+                    "Авто|Русский|EN",
+                    c.lang,
+                    |v| Set(|s, v| s.lang = v, v),
+                );
                 d.btn(
                     (620, 137, 40, 36),
                     "−",
@@ -807,7 +1153,7 @@ impl Editor {
                     670,
                     155,
                     140,
-                    &format!("{} из {}", (c.monitor + 1).min(screens), screens),
+                    &format!("{} / {}", (c.monitor + 1).min(screens), screens),
                     15,
                     FG,
                     true,
@@ -882,4 +1228,99 @@ impl Editor {
         self.scene.sync(c);
         self.animate(c, t, 0.);
     }
+}
+
+// A fully transparent, click-through card. Its size stays fixed across midnight.
+pub fn countdown_card(c: &Cfg, time: Option<[i32; 3]>) -> Img {
+    let compact = c.clock_style == 3;
+    let (w, h) = if compact { (290, 48) } else { (290, 116) };
+    let mut d = Canvas::sized(w, h);
+    let (base, tile, accent, edge) = match c.clock_style {
+        1 => (0x281c21, 0x402d2a, 0xffda90, 0x987045),
+        2 => (0x201b39, 0x342c54, 0xe4bdff, 0x8162a8),
+        _ => (0x0b1a2d, 0x142e43, 0x7ef4e3, 0x377584),
+    };
+    d.rect((1, 1, w - 2, h - 2), 19, edge);
+    d.rect((2, 2, w - 4, h - 4), 18, base);
+    let ny = c.countdown == 1;
+    let title = if ny {
+        "До Нового года"
+    } else {
+        "До Рождества"
+    };
+    let wish = if ny {
+        "С Новым годом!"
+    } else {
+        "С Рождеством!"
+    };
+    for x in [26, w - 27] {
+        d.im.halo(x, 23, 20, accent, 0.20);
+        for i in 0..4 {
+            let (dy, dx) = (i as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
+            d.im.line(x as f32, 23., x as f32 + dx * 9., 23. + dy * 9., accent, 1.);
+            d.im.line(
+                x as f32,
+                23.,
+                x as f32 + (dx - dy) * 3.,
+                23. + (dy + dx) * 3.,
+                accent,
+                0.88,
+            );
+        }
+        d.im.ellipse(x as f32, 23., 1.8, 1.8, 0xffffff, 1.);
+        d.im.ellipse((x + 10) as f32, 15., 1., 1., accent, 0.8);
+        d.im.ellipse((x - 11) as f32, 28., 1., 1., accent, 0.7);
+    }
+    if let Some([days, hours, mins]) = time {
+        if compact {
+            d.txt(40, 24, 112, title, 13, FG, true, true);
+            let mark = if crate::locale::ru() { "д" } else { "d" };
+            d.txt(
+                155,
+                24,
+                95,
+                &format!("{days}{mark} {hours:02}:{mins:02}"),
+                15,
+                accent,
+                true,
+                true,
+            );
+        } else {
+            d.txt(46, 23, 198, title, 17, accent, true, true);
+            for (i, num) in [days, hours, mins].into_iter().enumerate() {
+                let x = 13 + i as i32 * 91;
+                d.rect((x, 43, 82, 61), 11, tile);
+                d.txt(x, 65, 82, &format!("{num:02}"), 31, FG, true, true);
+                d.txt(
+                    x,
+                    91,
+                    82,
+                    crate::locale::unit(i, num),
+                    10,
+                    accent,
+                    true,
+                    true,
+                );
+            }
+        }
+    } else {
+        d.txt(
+            40,
+            if compact { 24 } else { 65 },
+            210,
+            wish,
+            if compact { 18 } else { 22 },
+            accent,
+            true,
+            true,
+        );
+        if !compact {
+            let flake = crate::flakes::render(2, 14, 0., 240);
+            paste(&mut d.im, &flake, (w - flake.w) / 2, 6);
+            for i in 0..5 {
+                d.im.ellipse((125 + 10 * i) as f32, 92., 1.8, 1.8, accent, 1.)
+            }
+        }
+    }
+    d.im
 }

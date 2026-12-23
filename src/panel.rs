@@ -142,7 +142,7 @@ impl Panel {
         let hw = CreateWindowExW(
             WS_EX_TOPMOST,
             cls.as_ptr(),
-            wide("Wanned Christmas   ·   Настройки").as_ptr(),
+            wide(tr("Wanned Christmas   ·   Настройки")).as_ptr(),
             style,
             r.left + (w - a) / 2,
             r.top + (h - b) / 2,
@@ -222,7 +222,14 @@ impl Panel {
             WM_TIMER if m.wParam == TICK => {
                 let dt = self.last.elapsed().as_secs_f32().min(0.25);
                 self.last = Instant::now();
-                if IsIconic(hw) == 0 && (fake.snow != 0 || fake.moving_lights()) {
+                if IsIconic(hw) == 0 {
+                    let changed = fake.countdown != 0
+                        && UI.with_borrow_mut(|u| {
+                            u.as_mut().is_some_and(|e| e.refresh_clock(&fake))
+                        });
+                    if !changed && fake.snow == 0 && !fake.moving_lights() {
+                        return None;
+                    }
                     UI.with_borrow_mut(|u| {
                         if let Some(e) = u {
                             e.animate(&fake, t, dt)
@@ -241,7 +248,20 @@ impl Panel {
                 return None;
             }
             WM_KEYDOWN => match m.wParam as u16 {
-                VK_ESCAPE => Some(Action::Close),
+                VK_ESCAPE => Some(match UI.with_borrow(|u| u.as_ref().unwrap().tab) {
+                    6 => Action::Tab(3),
+                    7 | 8 => Action::Tab(1),
+                    _ => Action::Close,
+                }),
+                key @ (VK_LEFT | VK_RIGHT | VK_HOME | VK_END) if self.draft.is_none() => {
+                    let step = match key {
+                        VK_LEFT => -1,
+                        VK_RIGHT => 1,
+                        VK_HOME => -2,
+                        _ => 2,
+                    };
+                    UI.with_borrow(|u| u.as_ref().unwrap().adjust(step))
+                }
                 VK_TAB => {
                     let reverse = GetKeyState(VK_SHIFT as i32) < 0;
                     UI.with_borrow_mut(|u| u.as_mut().unwrap().focus(reverse));
@@ -264,6 +284,10 @@ impl Panel {
                     });
                     if UI.with_borrow(|u| u.as_ref().unwrap().dragging.is_some()) {
                         SetCapture(hw);
+                        UI.with_borrow_mut(|u| {
+                            let e = u.as_mut().unwrap();
+                            e.selected = e.dragging
+                        });
                         if let Some(Action::Set(f, v)) = a {
                             self.draft = Some((f, v));
                             f(&mut fake, v);
@@ -314,7 +338,13 @@ impl Panel {
                     let e = u.as_mut().unwrap();
                     e.selected = None;
                     match a {
-                        Action::Tab(i) => e.tab = i,
+                        Action::Tab(i) => {
+                            if i == 7 && c.sides & (1 << e.side) == 0 {
+                                e.side = c.sides.trailing_zeros() as i32;
+                            }
+                            e.tab = i
+                        }
+                        Action::Side(i) => e.side = i,
                         Action::Group(i) => {
                             e.tab = 2;
                             e.group = i

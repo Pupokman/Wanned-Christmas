@@ -1,3 +1,4 @@
+use crate::locale::{self, tr};
 #[path = "panel.rs"]
 mod panel;
 const SETTINGS: u32 = WM_APP + 10;
@@ -50,7 +51,7 @@ fn warning(s: &str) {
     unsafe {
         MessageBoxW(
             null_mut(),
-            wide(s).as_ptr(),
+            wide(tr(s)).as_ptr(),
             wide(NAME).as_ptr(),
             MB_OK | MB_ICONWARNING | MB_TOPMOST,
         );
@@ -103,9 +104,11 @@ unsafe fn autorun(toggle: bool) -> bool {
             )
         };
         if err != 0 {
-            warning(&format!(
-                "Не удалось изменить автозапуск. Код Windows {err}"
-            ));
+            warning(&if locale::ru() {
+                format!("Не удалось изменить автозапуск. Код Windows {err}")
+            } else {
+                format!("Could not change startup settings. Windows error {err}")
+            });
             return active;
         }
         return !active;
@@ -118,7 +121,11 @@ unsafe fn wallpaper(id: u32, owner: HWND) {
     let prev = dir.join("previous.txt");
     let mut file = [0u16; 2048];
     let mut of: OPENFILENAMEW = zeroed();
-    let filter = wide("Фотографии\0*.jpg;*.jpeg;*.bmp;*.png\0\0");
+    let filter = wide(if locale::ru() {
+        "Фотографии\0*.jpg;*.jpeg;*.bmp;*.png\0\0"
+    } else {
+        "Pictures\0*.jpg;*.jpeg;*.bmp;*.png\0\0"
+    });
     let path = match id {
         61 => {
             let p = dir.join("Сахалин.jpg");
@@ -404,7 +411,6 @@ impl Layer {
 }
 struct Decor {
     art: Art,
-    buffer: Img,
     win: Layer,
     tree: bool,
 }
@@ -413,19 +419,28 @@ impl Decor {
         let (w, h) = (art.base.w, art.base.h);
         let bottom = tree && c.desktop == 1;
         let win = Layer::new(w, h, x, y, tree && c.locked == 0, bottom);
-        let mut d = Self {
-            win,
-            buffer: Img::new(w, h),
-            art,
-            tree,
-        };
+        let mut d = Self { win, art, tree };
         d.render(c, 0.);
         d.win.show(bottom);
         d
     }
     unsafe fn render(&mut self, c: &Cfg, t: f32) {
-        self.art.paint(&mut self.buffer, c, t, self.tree);
-        self.win.paint(&self.buffer)
+        // CreateDIBSection owns a top-down 32-bit DIB. Paint directly into
+        // its pixels, exclusively borrowed for this call on the UI thread.
+        let layer = &mut self.win;
+        GdiFlush();
+        let pixels = std::slice::from_raw_parts_mut(layer.ptr, (layer.w * layer.h) as usize);
+        self.art.paint(
+            &mut Img {
+                w: layer.w,
+                h: layer.h,
+                p: pixels,
+            },
+            c,
+            t,
+            self.tree,
+        );
+        layer.push()
     }
 }
 struct GpuWindow {
@@ -444,6 +459,7 @@ struct Snow {
     weather: Weather,
     gpu: Option<GpuWindow>,
     small: Vec<Layer>,
+    sparse_textures: Vec<Img>,
     ox: i32,
     oy: i32,
     w: i32,
@@ -453,7 +469,8 @@ impl Snow {
     unsafe fn new(c: &Cfg, r: RECT, soft: bool) -> Self {
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         let m = c.margin.min(h - 1);
-        let imgs: Vec<_> = (0..12).map(|i| art::snowflake(c, i)).collect();
+        let mut imgs = crate::flakes::sprites(c);
+        let mut sparse_textures = vec![];
         let mut gpu = None;
         let mut small = vec![];
         let mut weather = Weather::new(c.count, w, h - m);
@@ -488,25 +505,61 @@ impl Snow {
         }
         if gpu.is_none() {
             weather.drops.truncate(48);
+            let sparse = weather.drops.len() < c.active_shapes().count_ones() as usize;
+            if sparse {
+                // A compatibility window keeps its size when swapping designs.
+                let dim = imgs.iter().map(|a| a.w).max().unwrap();
+                for img in &mut imgs {
+                    let mut padded = Img::new(dim, dim);
+                    let start = (dim - img.w) / 2;
+                    for (y, row) in img.p.chunks_exact(img.w as usize).enumerate() {
+                        let offset = ((start + y as i32) * dim + start) as usize;
+                        padded.p[offset..offset + row.len()].copy_from_slice(row);
+                    }
+                    *img = padded;
+                }
+            }
             for (i, s) in weather.drops.iter().enumerate() {
                 let a = &imgs[i % imgs.len()];
                 small.push(Layer::fixed(a, r.left + s.x as i32, r.top + m + s.y as i32))
+            }
+            if sparse {
+                sparse_textures = imgs;
             }
         }
         Self {
             weather,
             gpu,
             small,
+            sparse_textures,
             ox: r.left,
             oy: r.top + m,
             w,
             h: h - m,
         }
     }
+    unsafe fn restyle(&mut self, c: &Cfg, r: RECT, soft: bool) {
+        if let Some(scene) = self.gpu.as_mut().and_then(|g| g.scene.as_mut()) {
+            if scene.restyle(&crate::flakes::sprites(c)).is_ok() {
+                self.weather.reset_sprites();
+                return;
+            }
+        }
+        // In compatibility mode the bitmaps can change dimensions.
+        let mut next = Self::new(c, r, soft);
+        if next.weather.drops.len() == self.weather.drops.len() {
+            std::mem::swap(&mut next.weather, &mut self.weather);
+            next.weather.reset_sprites();
+        }
+        *self = next;
+    }
     unsafe fn tick(&mut self, c: &Cfg, dt: f32) -> bool {
         self.weather.step(c, dt, self.w, self.h);
         if let Some(g) = &self.gpu {
             return g.scene.as_ref().unwrap().update(&self.weather).is_ok();
+        }
+        for &(i, tex) in &self.weather.changes {
+            self.small[i].paint(&self.sparse_textures[tex]);
         }
         let mut batch = BeginDeferWindowPos(self.small.len() as i32);
         for (lay, f) in self.small.iter().zip(&self.weather.drops) {
@@ -546,7 +599,7 @@ impl Menu {
             self.0,
             if on { MF_CHECKED } else { 0 },
             id as usize,
-            wide(name).as_ptr(),
+            wide(tr(name)).as_ptr(),
         );
     }
     unsafe fn sep(self) {
@@ -554,7 +607,7 @@ impl Menu {
     }
     unsafe fn sub(self, name: &str) -> Self {
         let m = CreatePopupMenu();
-        AppendMenuW(self.0, MF_POPUP, m as _, wide(name).as_ptr());
+        AppendMenuW(self.0, MF_POPUP, m as _, wide(tr(name)).as_ptr());
         Menu(m)
     }
 }
@@ -583,16 +636,28 @@ impl Sample {
             size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
         );
         let mem = if ok != 0 {
-            format!("ОЗУ {:.1} МиБ", m.WorkingSetSize as f64 / 1048576.)
+            if locale::ru() {
+                format!("ОЗУ {:.1} МиБ", m.WorkingSetSize as f64 / 1048576.)
+            } else {
+                format!("RAM {:.1} MiB", m.WorkingSetSize as f64 / 1048576.)
+            }
         } else {
             String::new()
         };
         if dt < 3.0 {
-            return format!("{mem} · замер ЦП от 3 с");
+            return if locale::ru() {
+                format!("{mem} · замер ЦП от 3 с")
+            } else {
+                format!("{mem} · CPU sample needs 3 s")
+            };
         }
         let percent = new.1.saturating_sub(self.1) as f64
             / (dt * 100000.0 * GetActiveProcessorCount(0xffff).max(1) as f64);
-        format!("ЦП {percent:.2}% за {dt:.0} с   ·   {mem}")
+        if locale::ru() {
+            format!("ЦП {percent:.2}% за {dt:.0} с   ·   {mem}")
+        } else {
+            format!("CPU {percent:.2}% over {dt:.0} s   ·   {mem}")
+        }
     }
 }
 unsafe fn menu(owner: HWND, c: &Cfg, paused: bool, engine: &str, stats: &str) -> Cmd {
@@ -683,7 +748,11 @@ unsafe fn menu(owner: HWND, c: &Cfg, paused: bool, engine: &str, stats: &str) ->
     tr.item(3, "Уменьшить    −", false);
     nums!(
         tr,
-        &format!("Высота · {} пкс", c.height),
+        &if locale::ru() {
+            format!("Высота · {} пкс", c.height)
+        } else {
+            format!("Height · {} px", c.height)
+        },
         height,
         [96, 144, 200, 240, 300, 360, 450, 540, 720, 900, 1080, 1200]
     );
@@ -700,13 +769,34 @@ unsafe fn menu(owner: HWND, c: &Cfg, paused: bool, engine: &str, stats: &str) ->
         gar,
         "Оформление",
         garland,
-        "Стеклянные лампочки|Хвойные ветки|Световая бахрома|Шарики"
+        "Стеклянные лампочки|Хвойные ветки|Световая бахрома|Шарики|Круглые огоньки|Звёздочки"
     );
-    labels!(
+    let sides = gar.sub("Расположение");
+    for (i, name) in ["Сверху", "Снизу", "Слева", "Справа"].iter().enumerate()
+    {
+        sides.item(
+            100 + acts.len() as u32,
+            name,
+            c.lights != 0 && c.sides & (1 << i) != 0,
+        );
+        acts.push(Cmd::Set(Cfg::toggle_side, i as i32));
+    }
+    sides.sep();
+    for (v, name) in [
+        (1, "Только сверху"),
+        (3, "Верх и низ"),
+        (12, "По бокам"),
+        (15, "Все четыре стороны"),
+    ] {
+        sides.item(100 + acts.len() as u32, name, c.sides == v && c.lights != 0);
+        acts.push(Cmd::Set(Cfg::set_sides, v));
+    }
+    labels!(gar, "Провод", wire, "Без провода|Гладкий|Пунктир|Витой");
+    nums!(
         gar,
-        "Расположение",
-        edges,
-        "Сверху|Сверху и снизу|По периметру|По бокам"
+        "Провисание, пкс",
+        sag,
+        [0, 5, 10, 20, 30, 50, 100, 150]
     );
     labels!(gar, "Размер", bulb_size, "Мини|Обычный|Крупный");
     nums!(
@@ -717,12 +807,37 @@ unsafe fn menu(owner: HWND, c: &Cfg, paused: bool, engine: &str, stats: &str) ->
     );
     glow!(gar, pattern, color, level, rate);
     let snow = root.sub("Снег и иней");
-    labels!(
-        snow,
-        "Вид снега",
-        kind,
-        "Смешанный|Кристаллы|Хлопья|Пушистый"
-    );
+    let one = snow.sub("Одна форма");
+    one.item(100 + acts.len() as u32, "Вернуться к смеси", c.solo == 0);
+    acts.push(Cmd::Set(|s, v| s.solo = v, 0));
+    for (i, name) in crate::flakes::NAMES.iter().enumerate() {
+        one.item(100 + acts.len() as u32, name, c.solo == i as i32 + 1);
+        acts.push(Cmd::Set(|s, v| s.solo = v, i as i32 + 1));
+    }
+    let mix = snow.sub("Смесь форм");
+    for (name, mask) in [
+        ("Все формы", crate::flakes::ALL),
+        ("Кристаллы", crate::flakes::CRYSTALS),
+        ("Мягкий снег", crate::flakes::SOFT),
+    ] {
+        mix.item(
+            100 + acts.len() as u32,
+            name,
+            c.solo == 0 && c.shapes == mask,
+        );
+        acts.push(Cmd::Set(Cfg::set_mix, mask));
+    }
+    mix.sep();
+    for (i, name) in crate::flakes::NAMES.iter().enumerate() {
+        mix.item(100 + acts.len() as u32, name, c.shapes & (1 << i) != 0);
+        acts.push(Cmd::Set(
+            |s, v| {
+                s.solo = 0;
+                s.choose(v)
+            },
+            i as i32,
+        ));
+    }
     nums!(
         snow,
         "Количество снежинок",
@@ -808,7 +923,7 @@ unsafe fn menu(owner: HWND, c: &Cfg, paused: bool, engine: &str, stats: &str) ->
     check!(sys, "Режим совместимости", compat);
     sys.item(9, "Поднять оформление поверх окон", false);
     sys.sep();
-    AppendMenuW(sys.0, MF_GRAYED, 0, wide(engine).as_ptr());
+    AppendMenuW(sys.0, MF_GRAYED, 0, wide(locale::tr(engine)).as_ptr());
     AppendMenuW(sys.0, MF_GRAYED, 0, wide(stats).as_ptr());
     root.sep();
     root.item(6, "Запускать с Windows", autorun(false));
@@ -834,25 +949,9 @@ unsafe fn menu(owner: HWND, c: &Cfg, paused: bool, engine: &str, stats: &str) ->
     }
 }
 unsafe fn countdown(c: &Cfg, r: RECT) -> Layer {
-    let mut now: SYSTEMTIME = zeroed();
-    GetLocalTime(&mut now);
-    let (month, day, label) = match c.countdown {
-        1 => (1, 1, "До Нового года"),
-        2 => (1, 7, "До Рождества"),
-        _ => (12, 25, "До Рождества"),
-    };
-    let text = crate::clock(
-        now.wYear as i32,
-        now.wMonth as i32,
-        now.wDay as i32,
-        now.wHour as i32,
-        now.wMinute as i32,
-        month,
-        day,
-        label,
-    );
-    let w = 340;
-    let h = 46;
+    let card = crate::ui::countdown_card(c, crate::time_left(c.countdown));
+    let w = card.w;
+    let h = card.h;
     let x = if c.corner % 2 == 0 {
         r.left + 20
     } else {
@@ -863,63 +962,7 @@ unsafe fn countdown(c: &Cfg, r: RECT) -> Layer {
     } else {
         r.top + 68
     };
-    let l = Layer::new(w, h, x, y, false, false);
-    let font = CreateFontW(
-        -20,
-        0,
-        0,
-        0,
-        600,
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        4,
-        0,
-        wide("Segoe UI").as_ptr(),
-    );
-    let old = SelectObject(l.dc, font);
-    SetBkMode(l.dc, TRANSPARENT as i32);
-    SetTextColor(l.dc, 0xffffff);
-    std::ptr::write_bytes(l.ptr, 0, (w * h) as usize);
-    DrawTextW(
-        l.dc,
-        wide(&text).as_ptr(),
-        -1,
-        &mut RECT {
-            left: 0,
-            top: 0,
-            right: w,
-            bottom: h,
-        },
-        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-    );
-    GdiFlush();
-    SelectObject(l.dc, old);
-    DeleteObject(font);
-    for (i, p) in std::slice::from_raw_parts_mut(l.ptr, (w * h) as usize)
-        .iter_mut()
-        .enumerate()
-    {
-        let x = i as i32 % w;
-        let y = i as i32 / w;
-        let a = (12 - x.min(w - 1 - x)).max(0);
-        let b = (12 - y.min(h - 1 - y)).max(0);
-        let t = *p & 255;
-        *p = if a * a + b * b > 144 {
-            0
-        } else {
-            ((212 + 43 * t / 255) << 24)
-                | ((10 + 245 * t / 255) << 16)
-                | ((28 + 224 * t / 255) << 8)
-                | (49 + 177 * t / 255)
-        };
-    }
-    l.push();
-    l.show(false);
-    l
+    Layer::fixed(&card, x, y)
 }
 struct Trail {
     win: Layer,
@@ -942,29 +985,10 @@ struct View {
 impl View {
     unsafe fn garlands(c: &Cfg, r: RECT) -> Vec<Decor> {
         let (w, h) = (r.right - r.left, r.bottom - r.top);
-        let mut edges = vec![];
-        if c.lights != 0 {
-            for side in match c.edges {
-                0 => 0..1,
-                1 => 0..2,
-                2 => 0..4,
-                _ => 2..4,
-            } {
-                let a = art::garland(c, if side < 2 { w } else { h }, side);
-                let x = if side == 3 {
-                    r.right - a.base.w
-                } else {
-                    r.left
-                };
-                let y = if side == 1 {
-                    r.bottom - a.base.h
-                } else {
-                    r.top
-                };
-                edges.push(Decor::new(a, x, y, false, c))
-            }
-        }
-        edges
+        art::strands(c, w, h)
+            .into_iter()
+            .map(|(a, x, y)| Decor::new(a, r.left + x, r.top + y, false, c))
+            .collect()
     }
 
     unsafe fn tree(c: &Cfg, r: RECT) -> Option<Decor> {
@@ -1011,15 +1035,7 @@ impl View {
         let mut trail = vec![];
         if c.cursor > 0 {
             for i in 0..10 {
-                let mut a = art::snowflake(
-                    &Cfg {
-                        kind: 1,
-                        size: 1,
-                        alpha: 255,
-                        ..c.clone()
-                    },
-                    i,
-                );
+                let mut a = crate::flakes::render(0, 5 + (i % 5) as i32, i as f32 * 0.35, 240);
                 if c.cursor > 1 {
                     let col = if c.cursor == 2 {
                         0xffca4c
@@ -1137,6 +1153,12 @@ fn screen(c: &Cfg) -> RECT {
         *ss.get(c.monitor as usize).unwrap_or(&ss[0])
     }
 }
+unsafe fn schedule_clock(owner: HWND) {
+    let mut now = zeroed();
+    GetLocalTime(&mut now);
+    let delay = 60000 - 1000 * now.wSecond as u32 - now.wMilliseconds as u32;
+    SetTimer(owner, 6, delay + 30, None);
+}
 unsafe fn timers(owner: HWND, c: &Cfg, v: &Option<View>) {
     for i in 1..=6 {
         KillTimer(owner, i);
@@ -1156,7 +1178,10 @@ unsafe fn timers(owner: HWND, c: &Cfg, v: &Option<View>) {
         if c.moving_lights() {
             SetTimer(owner, 2, (1000 / c.refresh) as u32, None);
         }
-        if c.countdown > 0 || c.drift != 0 && c.snow != 0 && v.phase < 10 {
+        if c.countdown > 0 {
+            schedule_clock(owner);
+        }
+        if c.drift != 0 && c.snow != 0 && v.phase < 10 {
             SetTimer(owner, 3, 2000, None);
         }
         if c.cursor > 0 {
@@ -1180,6 +1205,7 @@ unsafe fn init() -> HWND {
     hw
 }
 pub unsafe fn run() {
+    locale::apply(0);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
     let mutex = CreateMutexW(null(), 0, wide("Local\\WannedChristmas.1").as_ptr());
@@ -1204,6 +1230,7 @@ pub unsafe fn run() {
         return;
     }
     let mut c = Cfg::parse(&fs::read_to_string(data().join("settings.ini")).unwrap_or_default());
+    locale::apply(c.lang);
     if c.shuffle == 1 {
         let mut t = zeroed();
         GetLocalTime(&mut t);
@@ -1223,7 +1250,7 @@ pub unsafe fn run() {
     let mut drag: Option<(i32, i32)> = None;
     let start = Instant::now();
     let mut last = start;
-    let mut minute = 99;
+
     let mut sample = Sample::now();
     let mut ui = panel::Panel::new();
     if !std::env::args_os().any(|s| s == "--tray") {
@@ -1291,18 +1318,17 @@ pub unsafe fn run() {
                                 } else {
                                     a.bank = Some(Layer::fixed(&img, r.left, r.bottom - 38))
                                 }
-                                if a.phase == 10 && c.countdown == 0 {
+                                if a.phase == 10 {
                                     KillTimer(owner, 3);
                                 }
                             }
-                            if c.countdown > 0 {
-                                let mut t = zeroed();
-                                GetLocalTime(&mut t);
-                                if minute != t.wMinute {
-                                    a.clock = Some(countdown(&c, r));
-                                    minute = t.wMinute
-                                }
+                        }
+                        6 if c.countdown > 0 => {
+                            let card = crate::ui::countdown_card(&c, crate::time_left(c.countdown));
+                            if let Some(layer) = &a.clock {
+                                layer.paint(&card);
                             }
+                            schedule_clock(owner);
                         }
                         5 if !a.trail.is_empty() => a.cursor(r),
                         _ => {}
@@ -1370,11 +1396,10 @@ pub unsafe fn run() {
                             c.count = 24;
                             c.fps = 10;
                             c.refresh = 3;
-                            c.kind = 0;
                             c.cursor = 0;
                             c.frost = 0;
                             c.drift = 0;
-                            c.edges = 0;
+                            c.sides = 1;
                             c.size = 0;
                             c.wind = 1;
                             c.alpha = 128;
@@ -1384,7 +1409,7 @@ pub unsafe fn run() {
                             autorun(true);
                         }
                         7 => {
-                            MessageBoxW(owner,wide("ЛКМ по ёлке — перетащить. Колесо — размер.\nПКМ по ёлке или значок W в трее — меню.\nCtrl+Alt+F10 — открыть настройки.\n\nДля пропуска кликов закрепите ёлку. Снимите закрепление для редактирования.\nНастройки сохраняются автоматически.").as_ptr(),wide(NAME).as_ptr(),MB_TOPMOST|MB_OK);
+                            MessageBoxW(owner,wide(if locale::ru(){"ЛКМ по ёлке — перетащить. Колесо — размер.\nПКМ по ёлке или значок W в трее — меню.\nCtrl+Alt+F10 — открыть настройки.\n\nДля пропуска кликов закрепите ёлку. Снимите закрепление для редактирования.\nНастройки сохраняются автоматически."}else{"Drag the tree with the left mouse button. Scroll to resize.\nRight-click the tree or the W tray icon for options.\nCtrl+Alt+F10 opens settings.\n\nLock the tree to let clicks pass through. Unlock it to edit.\nSettings are saved automatically."}).as_ptr(),wide(NAME).as_ptr(),MB_TOPMOST|MB_OK);
                         }
                         8 => break,
                         9 => {
@@ -1399,6 +1424,16 @@ pub unsafe fn run() {
                 }
                 sample = Sample::now();
                 if c != before {
+                    if c.lang != before.lang {
+                        locale::apply(c.lang);
+                        if !ui.hw.is_null() {
+                            SetWindowTextW(
+                                ui.hw,
+                                wide(tr("Wanned Christmas   ·   Настройки")).as_ptr(),
+                            );
+                        }
+                        info = sample.describe();
+                    }
                     if c.monitor != before.monitor {
                         r = screen(&c);
                         c.x = -1;
@@ -1451,16 +1486,31 @@ pub unsafe fn run() {
                         }
                         timers(owner, &c, &v);
                     } else {
+                        let mut only_snow = slow.clone();
+                        only_snow.shapes = before.shapes;
+                        only_snow.solo = before.solo;
+                        only_snow.alpha = before.alpha;
+                        only_snow.size = before.size;
+                        only_snow.count = before.count;
+                        only_snow.margin = before.margin;
                         let mut only_garland = slow.clone();
-                        only_garland.density = before.density;
-                        only_garland.garland = before.garland;
-                        only_garland.bulb_size = before.bulb_size;
-                        only_garland.color = before.color;
-                        only_garland.edges = before.edges;
-                        only_garland.lights = before.lights;
+                        only_garland.copy_strands(&before);
                         copy_fields!(model, tree, desktop, height, x, y, locked);
                         if slow == before {
                             tree_only = true;
+                        } else if only_snow == before {
+                            if let Some(s) = v.as_mut().and_then(|a| a.snow.as_mut()) {
+                                if c.count != before.count || c.margin != before.margin {
+                                    *s = Snow::new(&c, r, soft);
+                                } else if c.active_shapes() != before.active_shapes()
+                                    || c.size != before.size
+                                    || c.alpha != before.alpha
+                                {
+                                    s.restyle(&c, r, soft);
+                                }
+                            }
+                            timers(owner, &c, &v);
+                            ui.front();
                         } else if only_garland == before {
                             if let Some(a) = &mut v {
                                 a.edges = View::garlands(&c, r);
