@@ -49,6 +49,7 @@ impl Cfg {
 }
 
 pub fn sprites(c: &Cfg) -> Vec<Img> {
+    let max_px = c.size_range().1;
     let mask = c.active_shapes();
     let n = mask.count_ones() as usize;
     let variants = (12 / n).max(1);
@@ -67,12 +68,21 @@ pub fn sprites(c: &Cfg) -> Vec<Img> {
                 6.5 + (seed % 5) as f32 * 1.35
             };
             let a = (c.alpha as u32 * (77 + ((v * 3 + id) % 4) as u32 * 7)) / 100;
-            out.push(render(
-                id,
-                (size * radius).round() as i32,
-                seed as f32 * 0.413,
-                a,
-            ))
+            let angle = seed as f32 * 0.413;
+            if max_px == 0 {
+                out.push(render(id, (size * radius).round() as i32, angle, a))
+            } else {
+                let src = render(id, (max_px * 2 / 3).max(5), angle, a);
+                // Fit the actual drawing, including the glow, to the requested square.
+                let mut border = src.w / 2;
+                for (i, &pixel) in src.p.iter().enumerate() {
+                    if pixel >> 24 != 0 {
+                        let (x, y) = (i as i32 % src.w, i as i32 / src.w);
+                        border = border.min(x).min(y).min(src.w - 1 - x).min(src.h - 1 - y);
+                    }
+                }
+                out.push(resample(&src, border, max_px, max_px))
+            }
         }
     }
     out
@@ -250,4 +260,41 @@ pub fn render(id: usize, radius: i32, angle: f32, alpha: u32) -> Img {
         *pixel = scale(0) | scale(8) | scale(16) | scale(24)
     }
     img
+}
+
+// Area filtering of premultiplied pixels. Only done on a style change or
+// when a new flake enters the CPU preview / compatibility renderer.
+fn resample(src: &Img, border: i32, size: i32, canvas: i32) -> Img {
+    let span = src.w - 2 * border;
+    let area = (span * span) as u32;
+    let mut out = Img::new(canvas, canvas);
+    for y in 0..size {
+        let (top, bottom) = (y * span, (y + 1) * span);
+        for x in 0..size {
+            let (left, right) = (x * span, (x + 1) * span);
+            let mut sum = [0u32; 4];
+            for j in top / size..=(bottom - 1) / size {
+                let dy = bottom.min((j + 1) * size) - top.max(j * size);
+                for i in left / size..=(right - 1) / size {
+                    let dx = right.min((i + 1) * size) - left.max(i * size);
+                    let pixel = src.p[((j + border) * src.w + i + border) as usize];
+                    for (b, s) in sum.iter_mut().enumerate() {
+                        *s += ((pixel >> (8 * b)) & 255) * (dx * dy) as u32;
+                    }
+                }
+            }
+            let dest = &mut out.p[(y * canvas + x) as usize];
+            for (b, s) in sum.iter().enumerate() {
+                *dest |= ((s + area / 2) / area) << (8 * b);
+            }
+        }
+    }
+    out
+}
+pub fn sized(src: &Img, px: i32) -> Img {
+    if px == 0 || px == src.w {
+        src.clone()
+    } else {
+        resample(src, 0, px, src.w)
+    }
 }

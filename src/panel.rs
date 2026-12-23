@@ -249,8 +249,9 @@ impl Panel {
             }
             WM_KEYDOWN => match m.wParam as u16 {
                 VK_ESCAPE => Some(match UI.with_borrow(|u| u.as_ref().unwrap().tab) {
-                    6 => Action::Tab(3),
-                    7 | 8 => Action::Tab(1),
+                    6 | 9 | 10 => Action::Tab(3),
+                    12 => Action::Group(0),
+                    7 | 8 | 11 => Action::Tab(1),
                     _ => Action::Close,
                 }),
                 key @ (VK_LEFT | VK_RIGHT | VK_HOME | VK_END) if self.draft.is_none() => {
@@ -344,6 +345,7 @@ impl Panel {
                             }
                             e.tab = i
                         }
+                        Action::SampleBar => e.sample_bar = !e.sample_bar,
                         Action::Side(i) => e.side = i,
                         Action::Group(i) => {
                             e.tab = 2;

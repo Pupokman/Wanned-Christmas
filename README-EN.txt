@@ -1,4 +1,4 @@
-﻿Wanned Christmas 1.2  •  Windows 10 1703+ / Windows 11 x64
+﻿Wanned Christmas 1.3  •  Windows 10 1703+ / Windows 11 x64
 
 GETTING STARTED
 
@@ -15,6 +15,18 @@ Russian or Belarusian Windows display language and English otherwise.
 
 DECORATIONS
 
+• Snow → Size and fall speed. Choose a fixed size or a range from 4 to
+  64 px and adjust the fall speed and variation. In Wind settings,
+  choose Off, Steady, Timed or Random.
+• Garlands → Lights and taskbar. Choose density, 1–500 lights per edge
+  or 6–160 px spacing. Set the bulb diameter from 3 to 32 px. Lights
+  may overlap on short strands. Auto follows taskbar visibility.
+  Screen edge ignores it. Always above keeps a gap even when hidden.
+  Set the reserve to 0 for auto sizing with a 48 px fallback.
+  Show in preview only simulates the taskbar in the settings window.
+• Lighting → Tree lights → Tree garland. Pick a shape and a palette.
+  Choose one of five new layouts to adjust count, width and position.
+  Try Rainbow wave. Effects offers eight countdown styles.
 • Drag the tree on your desktop and scroll over it to change its height.
   Lock tree lets clicks pass through. Lighting has separate settings for
   the tree lights, star glow and desktop garlands.

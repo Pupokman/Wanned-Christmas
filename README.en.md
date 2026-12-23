@@ -4,24 +4,26 @@
   <h1>Wanned Christmas</h1>
   <p><b>A free, lightweight Christmas Elf alternative for Windows 10 and 11, built with Rust</b></p>
   <p>
-    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.2.0/Wanned-Christmas-1.2-Setup-x64.exe"><b>Download installer · x64</b></a>　·　
-    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.2.0/Wanned-Christmas-1.2-Portable-x64.zip"><b>Download portable ZIP · x64</b></a>　·　
-    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/tag/v1.2.0">Release 1.2</a>
+    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.3.0/Wanned-Christmas-1.3-Setup-x64.exe"><b>Download installer · x64</b></a>　·
+    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.3.0/Wanned-Christmas-1.3-Portable-x64.zip"><b>Download portable ZIP · x64</b></a>　·
+    <a href="https://github.com/Pupokman/Wanned-Christmas/releases/tag/v1.3.0">Release 1.3</a>
   </p>
-  <a href="https://github.com/Pupokman/Wanned-Christmas/releases/tag/v1.2.0"><img src="docs/images/demo.gif" width="800" alt="Snowfall and lights over a winter bay"></a>
-  <p><a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.2.0/Wanned-Christmas-1.2-Demo.mp4">Download the demo · MP4 · 42 seconds · English and Russian captions</a></p>
+  <a href="https://github.com/Pupokman/Wanned-Christmas/releases/tag/v1.3.0"><img src="docs/images/demo.gif" width="800" alt="Snowfall and lights over a winter bay"></a>
+  <p><a href="https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.3.0/Wanned-Christmas-1.3-Demo.mp4">Download the demo · MP4 · 60 seconds · English and Russian captions</a></p>
 </div>
 
 Choose a tree, hang lights along your screen and let snow drift with the wind. Turn each effect on or off independently. Everything runs locally without ads, telemetry, music or sound effects. Your wallpaper stays as it is until you choose to change it.
 
-## What’s new in 1.2
+## What’s new in 1.3
 
-[Watch the demo on GitHub](https://github.com/Pupokman/Wanned-Christmas/releases/tag/v1.2.0)
+[▶ Watch the one-minute demo on GitHub](https://github.com/Pupokman/Wanned-Christmas/releases/tag/v1.3.0)
 
-- **0:03 · Snowflakes** — choose a single shape, mix any of the 16 shapes or enable them all. Switching to one shape preserves your custom mix.
-- **0:12 · Garlands** — choose any combination of the four edges. Set the inset, length and position separately on each edge. Shorten a strand to give it room to move.
-- **0:21 · Wire and drops** — adjust the wire color, opacity, thickness, sag and loop spacing. Hang stars at different heights or set the drop length to zero for round lights directly on the wire.
-- **0:30 · Countdown** — choose New Year, January 7 or December 25, then pick a corner and one of four styles. The card updates once a minute and shows a greeting on the holiday.
+- **0:03 · Snowflakes.** Set a fixed size from 4 to 64 px or choose a range. Each flake keeps its size until it lands. Mix any of the 16 shapes.
+- **0:12 · Wind.** Let snow fall straight down or set a steady breeze. Reverse the wind at fixed or random intervals and control how quickly it turns.
+- **0:21 · Bulbs.** Open **Garlands → Lights and taskbar**. Choose density, set 1–500 bulbs per active edge or space them 6–160 px apart along the wire. Adjust the diameter separately from 3 to 32 px. Try the preset with 6 px round lights spaced 16 px apart.
+- **0:30 · Taskbar.** Auto moves the lights when the taskbar appears or hides. You can also pin them to the screen edge or keep a permanent gap. Set the gap to zero for automatic sizing with a 48 px fallback.
+- **0:39 · Tree lights.** Try arcs, a spiral, a zigzag, scattered lights or an outline. Each new layout supports 1–200 lights. Pick from six shapes and 12 palettes or try the rainbow wave.
+- **0:48 · Countdown.** Pick one of eight styles in **Effects**, including an aurora over a pine forest, an ice theme and a split-flap display. A greeting appears on the holiday.
 
 The app and installer use Russian if the Windows display language is Russian or Belarusian. All other languages default to English. Override this in **System → Language**.
 
@@ -51,6 +53,12 @@ The app and installer use Russian if the Windows display language is Russian or 
 | **Snow and wind** | **Countdown and extra effects** |
 | [![Snow and wind](docs/images/snow-en.png)](docs/images/snow-en.png) | [![Countdown](docs/images/effects-en.png)](docs/images/effects-en.png) |
 
+| **Size and fall speed** | **Wind settings** |
+| --- | --- |
+| [![Size and fall speed](docs/images/size-en.png)](docs/images/size-en.png) | [![Wind settings](docs/images/wind-en.png)](docs/images/wind-en.png) |
+| **Lights and taskbar** | **Tree garland** |
+| [![Lights and taskbar](docs/images/lamps-en.png)](docs/images/lamps-en.png) | [![Tree garland](docs/images/tree-lights-en.png)](docs/images/tree-lights-en.png) |
+
 [![Select any mix of snowflake shapes](docs/images/flakes-en.png)](docs/images/flakes-en.png)
 
 Screenshots and video use the app’s renderer without the Windows title bar.
@@ -77,7 +85,7 @@ To measure app usage, close settings, wait a minute and right-click **W → Perf
 - Enable or disable **Start with Windows** in **System**. For manual startup without the settings window, run `WannedChristmas.exe --tray`.
 - Both packages share `%LOCALAPPDATA%\WannedChristmas\settings.ini`. Exit before updating. When moving the app, disable startup for the old copy first and enable it again afterwards. Uninstalling keeps your settings.
 
-The binaries are unsigned. [Check SHA-256 hashes](https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.2.0/SHA256SUMS.txt) before running a download.
+The binaries are unsigned. [Check SHA-256 hashes](https://github.com/Pupokman/Wanned-Christmas/releases/download/v1.3.0/SHA256SUMS.txt) before running a download.
 
 [User guide](README-EN.txt) · [Build instructions in Russian](BUILD.md) · [Third-party notices](ThirdParty.txt) · [Report a bug](https://github.com/Pupokman/Wanned-Christmas/issues)
 

@@ -3,6 +3,7 @@
 use crate::{art::Img, weather::Weather};
 use windows::{
     core::{Interface, Result},
+    Foundation::Numerics::Matrix3x2,
     Win32::{
         Foundation::{HMODULE, HWND, POINT},
         Graphics::{
@@ -20,9 +21,14 @@ pub struct Scene {
     _root: IDCompositionVisual,
     flakes: Vec<IDCompositionVisual>,
     textures: Vec<IDCompositionSurface>,
+    diameter: i32,
 }
 impl Scene {
-    pub unsafe fn new(hwnd: *mut std::ffi::c_void, imgs: &[Img], n: usize) -> Result<Self> {
+    pub unsafe fn new(
+        hwnd: *mut std::ffi::c_void,
+        imgs: &[Img],
+        weather: &Weather,
+    ) -> Result<Self> {
         let (mut device, mut context) = (None, None);
         D3D11CreateDevice(
             None,
@@ -41,10 +47,14 @@ impl Scene {
         let target = dev.CreateTargetForHwnd(HWND(hwnd), true)?;
         let root = dev.CreateVisual()?;
         let surfaces = Self::upload(&dev, &ct, imgs)?;
+        let n = weather.drops.len();
         let mut flakes = Vec::with_capacity(n);
         for i in 0..n {
             let visual = dev.CreateVisual()?;
             visual.SetContent(&surfaces[i % imgs.len()])?;
+            if weather.drops[i].px > 0 {
+                Self::scale(&visual, weather.drops[i].px, imgs[0].w)?;
+            }
             root.AddVisual(&visual, true, None)?;
             flakes.push(visual)
         }
@@ -56,6 +66,7 @@ impl Scene {
             _root: root,
             flakes,
             textures: surfaces,
+            diameter: imgs[0].w,
         })
     }
     unsafe fn upload(
@@ -91,18 +102,34 @@ impl Scene {
         }
         Ok(surfaces)
     }
-    pub unsafe fn restyle(&mut self, imgs: &[Img]) -> Result<()> {
+    // The shared texture stays resident even when every flake has a different size.
+    unsafe fn scale(v: &IDCompositionVisual, px: i32, max: i32) -> Result<()> {
+        let s = if px == 0 { 1. } else { px as f32 / max as f32 };
+        v.SetTransform2(&Matrix3x2 {
+            M11: s,
+            M22: s,
+            ..Default::default()
+        })
+    }
+    pub unsafe fn restyle(&mut self, imgs: &[Img], weather: &Weather) -> Result<()> {
         let textures = Self::upload(&self.dev, &self.context, imgs)?;
         for (i, v) in self.flakes.iter().enumerate() {
             v.SetContent(&textures[i % textures.len()])?;
+            Self::scale(v, weather.drops[i].px, imgs[0].w)?;
         }
         self.dev.Commit()?;
+        self.diameter = imgs[0].w;
         self.textures = textures;
         Ok(())
     }
     pub unsafe fn update(&self, w: &Weather) -> Result<()> {
         for &(i, tex) in &w.changes {
-            self.flakes[i].SetContent(&self.textures[tex])?;
+            if w.drops.len() < self.textures.len() {
+                self.flakes[i].SetContent(&self.textures[tex % self.textures.len()])?;
+            }
+            if w.drops[i].px != 0 {
+                Self::scale(&self.flakes[i], w.drops[i].px, self.diameter)?;
+            }
         }
         for (v, s) in self.flakes.iter().zip(&w.drops) {
             v.SetOffsetX2(s.x)?;

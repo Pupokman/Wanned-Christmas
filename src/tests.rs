@@ -67,7 +67,7 @@ fn snowfall() {
         assert!(s
             .drops
             .iter()
-            .all(|p| p.y >= -50. && p.y <= 1104. && p.x >= -24. && p.x <= 1944.))
+            .all(|p| p.y >= -50. && p.y <= 1104. && p.x >= -50. && p.x <= 1944.))
     }
     assert!(left && right);
 }
@@ -179,6 +179,14 @@ fn preview() {
             alpha: 230,
             ..Default::default()
         };
+        if k == 0 || k == 3 {
+            c.beads(0);
+            c.tree_path = 1;
+            c.tree_px = 8;
+            c.tree_count = 45;
+            c.branch_color = 7;
+            c.tree_form = 3;
+        }
         let (_, _, tw, th) = c.geometry(w, h);
         let t = tree(&c, tw, th);
         let mut a = t.base.clone();
@@ -199,8 +207,13 @@ fn preview() {
                 (g, b, (x, y))
             })
             .collect();
+        c.size_mode = 2;
+        c.size_min = 6;
+        c.size_max = 23;
+        c.clock_style = [0, 4, 7, 6][k as usize];
+        s.reset_sprites(&c);
         let flakes = flakes::sprites(&c);
-        c.branches = if k == 3 { 6 } else { 2 };
+        c.branches = if k == 3 || k == 0 { 6 } else { 2 };
         c.star_speed = 1;
         for frame in 0..45 {
             let tm = frame as f32 / 15.;
@@ -218,12 +231,12 @@ fn preview() {
             for f in &s.drops {
                 paste(
                     &mut dst,
-                    &flakes[f.sprite % flakes.len()],
+                    &flakes::sized(&flakes[f.sprite % flakes.len()], f.px),
                     f.x as i32,
                     f.y as i32,
                 )
             }
-            if k == 3 {
+            if k != 0 {
                 c.countdown = 1;
                 let clock = ui::countdown_card(&c, crate::time_left(c.countdown));
                 paste(&mut dst, &clock, w - clock.w - 68, 82);
@@ -298,9 +311,30 @@ fn render_editor(en: bool) {
     locale::apply(if en { 2 } else { 1 });
     let mut e = ui::Editor::new();
     let mut c = Cfg::default();
-    for i in 0..9 {
+    for i in 0..13 {
         e.tab = i;
         c.sides = if i == 1 || i == 7 { 15 } else { 1 };
+        if i == 9 {
+            c.size_mode = 2;
+            c.size_max = 35;
+        }
+        if i == 11 {
+            c.beads(0);
+            c.lamp_mode = 1;
+            c.lamp_count = 24;
+            c.sides = 3;
+            c.taskbar = 2;
+            c.reserve = 48;
+        }
+        if i == 12 {
+            c.sides = 1;
+            c.tree_form = 3;
+            c.tree_path = 1;
+            c.tree_px = 9;
+            c.tree_count = 36;
+            c.branch_color = 7;
+            c.branches = 6;
+        }
         c.countdown = if i == 4 { 1 } else { 0 };
         c.corner = 3;
         if i == 7 {
@@ -376,8 +410,8 @@ fn tour() {
     use std::io::Write;
     let mut out = std::io::BufWriter::new(std::fs::File::create("tour.bgra").unwrap());
     let mut e = ui::Editor::new();
-    // Four 9-second chapters, sampled from the same editor as the Win32 panel.
-    for frame in 0..432 {
+    // Six 9-second chapters, sampled from the same editor as the Win32 panel.
+    for frame in 0..648 {
         let chapter = frame / 108;
         let k = frame % 108;
         let t = frame as f32 / 12.;
@@ -386,64 +420,67 @@ fn tour() {
             u * u * (3. - 2. * u)
         };
         let mut c = Cfg {
-            model: [13, 15, 14, 12][chapter as usize],
+            model: [13, 15, 14, 12, 13, 15][chapter as usize],
             corner: 3,
             size: 2,
             alpha: 228,
             count: 40,
             ..Default::default()
         };
+        c.beads(0);
+        c.size_mode = 2;
+        c.size_min = 6;
+        c.size_max = 23;
         e.tab = match chapter {
             0 => {
-                c.garland = 4;
-                c.color = 2;
-                if k < 32 {
-                    c.solo = 3
-                } else if k < 84 {
-                    c.set_mix(match k {
-                        32..=43 => 0x0005,
-                        44..=55 => 0x0085,
-                        56..=67 => 0x0185,
-                        _ => 0x9185,
-                    })
-                }
-                6
+                c.size_mode = if k < 44 { 1 } else { 2 };
+                c.size_px = 10 + (ramp(6, 27) * 20.) as i32;
+                c.size_max = 16 + (ramp(49, 28) * 21.) as i32;
+                9
             }
             1 => {
-                c.sides = if k < 18 {
-                    1
-                } else if k < 30 {
-                    5
-                } else if k < 42 {
-                    13
-                } else {
-                    15
+                c.wind_mode = match k {
+                    0..=19 => 0,
+                    20..=41 => 1,
+                    42..=82 => 2,
+                    _ => 3,
                 };
-                c.garland = 4;
-                c.density = 125;
-                c.top_inset = (ramp(45, 18) * 14.) as i32;
-                c.top_len = 100 - (ramp(63, 18) * 48.) as i32;
-                c.top_pos = 50 + (ramp(81, 18) * 50.) as i32;
-                if k < 18 {
-                    1
-                } else {
-                    7
-                }
+                c.wind_px = 84;
+                c.wind_every = 1;
+                c.wind_turn = 4;
+                10
             }
             2 => {
-                c.garland = 5;
-                c.color = 1;
-                c.wire_color = 4;
-                c.wire = if k < 16 { 1 } else { 3 };
-                c.wire_width = 3;
-                c.sag = (ramp(18, 29) * 75.) as i32;
-                c.pendant = (ramp(48, 28) * 75.) as i32;
-                c.lengths = if k < 78 { 0 } else { 1 };
-                8
+                c.sides = 3;
+                c.lamp_mode = if k < 84 { 1 } else { 2 };
+                c.lamp_count = 9 + (ramp(6, 35) * 18.) as i32;
+                c.lamp_px = 5 + (ramp(42, 25) * 5.) as i32;
+                11
+            }
+            3 => {
+                c.sides = 15;
+                c.taskbar = match k {
+                    0..=52 => 0,
+                    53..=75 => 1,
+                    _ => 2,
+                };
+                c.reserve = 48;
+                e.sample_bar = matches!(k,0..=18|36..=85);
+                11
+            }
+            4 => {
+                c.tree_path = 1 + k / 22;
+                c.tree_form = [3, 1, 4, 2, 5][(k / 22) as usize];
+                c.tree_px = 9;
+                c.tree_count = 33;
+                c.tree_rows = 5;
+                c.branch_color = 7;
+                c.branches = 6;
+                12
             }
             _ => {
                 c.countdown = 1;
-                c.clock_style = k / 27;
+                c.clock_style = k * 8 / 108;
                 c.lang = if k < 54 { 1 } else { 2 };
                 locale::apply(c.lang);
                 4
@@ -802,7 +839,7 @@ fn language_and_countdown() {
     }
     for lang in 1..=2 {
         locale::apply(lang);
-        for style in 0..4 {
+        for style in 0..8 {
             let c = Cfg {
                 clock_style: style,
                 countdown: 2,
@@ -829,4 +866,267 @@ fn countdown_units() {
     assert_eq!(locale::unit(1, 1), "HOUR");
     assert_eq!(locale::unit(2, 0), "MINUTES");
     locale::apply(1);
+}
+
+#[test]
+fn profiles_13() {
+    for (old, mode, speed) in [(0, 0, 52), (1, 3, 20), (2, 3, 52), (3, 3, 105)] {
+        let c = Cfg::parse(&format!("wind={old}\nsize=2\ndensity=185\nclock_style=3"));
+        assert_eq!(
+            (
+                c.wind_mode,
+                c.wind_px,
+                c.size_mode,
+                c.size,
+                c.density,
+                c.clock_style
+            ),
+            (mode, speed, 0, 2, 185, 3)
+        );
+        assert_eq!(Cfg::parse(&c.encode()), c);
+    }
+    let mut c=Cfg::parse("wind_mode=1\nwind=0\nsize_mode=2\nsize_min=62\nsize_max=10\nwind_min=50\nwind_max=12\nlamp_count=8000\nlamp_px=-20\nreserve=356\ntree_path=3\nbranch_color=7");
+    assert_eq!(
+        (c.wind_mode, c.wind_min, c.wind_max, c.size_range()),
+        (1, 12, 12, (10, 10))
+    );
+    assert_eq!((c.lamp_count, c.lamp_px, c.reserve), (500, 3, 300));
+    c.set_size_min(60);
+    c.set_wind_min(90);
+    assert_eq!((c.size_max, c.wind_max), (60, 90));
+    c.set_size_max(11);
+    c.set_wind_max(2);
+    assert_eq!((c.size_min, c.wind_min), (11, 2));
+    assert_eq!(Cfg::parse(&c.encode()), c);
+}
+#[test]
+fn pixel_sizes() {
+    for size_px in [4, 5, 7, 16, 23, 32, 63, 64] {
+        let c = Cfg {
+            size_mode: 1,
+            size_px,
+            ..Default::default()
+        };
+        let imgs = flakes::sprites(&c);
+        assert_eq!(imgs.len(), 16);
+        for b in &imgs {
+            assert_eq!((b.w, b.h), (size_px, size_px));
+            assert!(b.p.iter().any(|v| v >> 24 > 5));
+            for size in 4..=size_px {
+                let small = flakes::sized(b, size);
+                for (i, p) in small.p.iter().enumerate() {
+                    if i as i32 % b.w >= size || i as i32 / b.w >= size {
+                        assert_eq!(*p, 0);
+                    }
+                }
+            }
+        }
+    }
+}
+#[test]
+fn random_snow_only_changes_on_respawn() {
+    let mut c = Cfg {
+        size_mode: 2,
+        size_min: 4,
+        size_max: 64,
+        speed: 4,
+        fall_px: 180,
+        ..Default::default()
+    };
+    let mut w = Weather::new(250, 600, 300);
+    w.reset_sprites(&c);
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..180 {
+        let before = w.drops.iter().map(|f| f.px).collect::<Vec<_>>();
+        w.step(&c, 0.1, 600, 300);
+        for (i, f) in w.drops.iter().enumerate() {
+            assert!((4..=64).contains(&f.px));
+            if f.px != before[i] {
+                assert_eq!(f.y, -(f.px as f32));
+                assert!(w.changes.contains(&(i, f.sprite)));
+            }
+            seen.insert(f.px);
+        }
+    }
+    assert_eq!(seen.len(), 61);
+    c.size_min = 64;
+    w.reset_sprites(&c);
+    w.step(&c, 0.1, 600, 300);
+    assert!(w.drops.iter().all(|f| f.px == 64) && w.changes.is_empty());
+}
+#[test]
+fn steady_and_timed_wind() {
+    let mut c = Cfg {
+        wind_mode: 0,
+        wind_px: 40,
+        wind_every: 2,
+        wind_turn: 0,
+        sway: 0,
+        fall_spread: 0,
+        speed: 4,
+        fall_px: 30,
+        ..Default::default()
+    };
+    let mut w = Weather::new(5, 4000, 4000);
+    w.drops[0].x = 500.;
+    w.drops[0].y = 100.;
+    w.step(&c, 0.1, 4000, 4000);
+    assert_eq!((w.drops[0].x, w.drops[0].y), (500., 103.));
+    for dir in [0, 1] {
+        c.wind_mode = 1;
+        c.wind_dir = dir;
+        for _ in 0..60 {
+            let x = w.drops[0].x;
+            w.step(&c, 0.1, 4000, 4000);
+            assert_eq!(w.drops[0].x - x, if dir == 0 { 4. } else { -4. });
+        }
+    }
+    c.wind_mode = 2;
+    c.wind_dir = 0;
+    for tick in 1..=100 {
+        let x = w.drops[0].x;
+        w.step(&c, 0.1, 4000, 4000);
+        assert_eq!(
+            w.drops[0].x - x,
+            if (tick / 20) % 2 == 0 { 4. } else { -4. }
+        );
+    }
+    c.wind_mode = 3;
+    c.wind_min = 1;
+    c.wind_max = 3;
+    let mut last = 0;
+    let mut right = true;
+    let mut intervals = std::collections::HashSet::new();
+    for tick in 1..=600 {
+        let x = w.drops[0].x;
+        w.step(&c, 0.1, 4000, 4000);
+        let dx = w.drops[0].x - x;
+        assert!(dx.abs() <= 4.01);
+        if right != (dx > 0.) {
+            assert!((10..=30).contains(&(tick - last)));
+            right = !right;
+            intervals.insert(tick - last);
+            last = tick;
+        }
+    }
+    assert!(intervals.len() > 4);
+}
+#[test]
+fn monitor_taskbar() {
+    use taskbar::{area, measure};
+    let s = [-1920, -100, 0, 980];
+    for (bar, expected) in [
+        ([-1920, 932, 0, 980], [-1920, -100, 0, 932]),
+        ([-1920, -100, 0, -52], [-1920, -52, 0, 980]),
+        ([-1920, -100, -1872, 980], [-1872, -100, 0, 980]),
+        ([-48, -100, 0, 980], [-1920, -100, -48, 980]),
+    ] {
+        let shown = measure(s, bar, true);
+        assert_eq!(area(s, 0, 90, shown), expected);
+        assert_eq!(area(s, 1, 90, shown), s);
+        let hidden = measure(s, bar, false);
+        assert_eq!(area(s, 0, 90, hidden), s);
+        assert_eq!(area(s, 2, 0, hidden), expected);
+    }
+    let strip = measure(s, [-1920, 978, 0, 1026], true);
+    assert_eq!(area(s, 0, 0, strip), s);
+    assert_eq!(area(s, 2, 64, strip), [-1920, -100, 0, 916]);
+    assert_eq!(area(s, 2, 0, strip), [-1920, -100, 0, 932]);
+    assert_eq!(measure(s, [0, 932, 1920, 980], true), None);
+    assert_eq!(area(s, 2, 72, None), [-1920, -100, 0, 908]);
+    assert_eq!(area(s, 0, 72, None), s);
+}
+#[test]
+fn exact_lights_and_spacing() {
+    for garland_kind in 0..6 {
+        for side in 0..4 {
+            for (n, w, sag, px) in [
+                (1, 1, 0, 3),
+                (37, 333, 150, 20),
+                (50, 1234, 40, 32),
+                (500, 1650, 0, 6),
+            ] {
+                let c = Cfg {
+                    lamp_mode: 1,
+                    lamp_count: n,
+                    sides: 15,
+                    garland: garland_kind,
+                    bulb_size: 3,
+                    lamp_px: px,
+                    sag,
+                    ..Default::default()
+                };
+                let a = garland(&c, w, side);
+                assert_eq!(a.lamps.len(), n as usize);
+                assert!(a
+                    .lamps
+                    .iter()
+                    .all(|p| p.x >= 0 && p.y >= 0 && p.x < a.base.w && p.y < a.base.h));
+            }
+        }
+    }
+    let mut c = Cfg::default();
+    c.beads(0);
+    c.sag = 0;
+    for px in [3, 8, 16, 32] {
+        c.lamp_px = px;
+        let a = garland(&c, 1600, 0);
+        assert_eq!(a.lamps.len(), 100);
+        assert!(a.lamps.windows(2).all(|p| p[1].x - p[0].x == 16));
+    }
+    c.sag = 80;
+    assert!(garland(&c, 1600, 0).lamps.len() > 100);
+}
+#[test]
+fn branch_layouts() {
+    for model in 0..16 {
+        for path in 1..=5 {
+            let mut c = Cfg {
+                model,
+                tree_path: path,
+                tree_px: 10,
+                tree_count: 55,
+                tree_rows: 7,
+                branch_color: 7,
+                branches: 6,
+                ..Default::default()
+            };
+            let a = tree(&c, 160, 260);
+            assert_eq!(a.lamps.len(), 56, "model {model} path {path}");
+            assert_eq!(a.lamps.iter().filter(|l| l.star).count(), 1);
+            let mut seen = std::collections::HashSet::new();
+            for form in 0..=5 {
+                c.tree_form = form;
+                let mut img = a.base.clone();
+                a.paint(&mut img, &c, 0.42, true);
+                assert!(seen.insert(img.p));
+            }
+        }
+    }
+}
+#[test]
+fn ui_modes() {
+    for lang in 1..=2 {
+        locale::apply(lang);
+        let mut e = ui::Editor::new();
+        for tab in [3, 9, 10, 11, 12, 4] {
+            e.tab = tab;
+            for v in 0..8 {
+                let c = Cfg {
+                    lang,
+                    wind_mode: v % 4,
+                    size_mode: v % 3,
+                    lamp_mode: v % 3,
+                    taskbar: v % 3,
+                    tree_path: v % 6,
+                    clock_style: v,
+                    countdown: 1,
+                    speed: v % 5,
+                    ..Default::default()
+                };
+                e.layout(&c, false, false, 1, "", 0.);
+                e.animate(&c, 0.1, 0.1);
+            }
+        }
+    }
 }

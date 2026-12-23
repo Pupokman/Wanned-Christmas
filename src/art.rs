@@ -17,7 +17,7 @@ impl Rng {
 }
 // Blend two pairs of colour channels per operation.
 #[inline(always)]
-fn mix(c: u32, b: u32, a: u32) -> u32 {
+pub(crate) fn mix(c: u32, b: u32, a: u32) -> u32 {
     const PAIR: u32 = 0x00ff00ff;
     let pair = |lo: u32, hi: u32| {
         let x = (lo & PAIR) * (255 - a) + (hi & PAIR) * a + 0x00800080;
@@ -141,7 +141,7 @@ impl Img {
         d
     }
 }
-pub const COLORS: [[u32; 5]; 7] = [
+pub const COLORS: [[u32; 5]; 12] = [
     [0xff3348, 0xffbb36, 0x24df9a, 0x419bff, 0xf458ab],
     [0xffb533, 0xffd66a, 0xff971c, 0xffcd50, 0xffdc84],
     [0xa6ebff, 0x49bdff, 0xe3fbff, 0x678dff, 0x73e3ff],
@@ -149,6 +149,11 @@ pub const COLORS: [[u32; 5]; 7] = [
     [0xff2234; 5],
     [0x22efbb; 5],
     [0xf2faff; 5],
+    [0xff2546, 0xffbf18, 0x1ae976, 0x18afff, 0xc035ff],
+    [0x53ffe2, 0x6277ff, 0xc360ff, 0x42cdff, 0x55ffae],
+    [0xff4d93, 0xffabcd, 0xf5c087, 0xff7872, 0xffdfc9],
+    [0xe34036, 0xffecd0, 0x26c755, 0xffc637, 0xf3f7ff],
+    [0xac72ff, 0xf8b3ff, 0x7753ff, 0xdb88ff, 0xfff0fe],
 ];
 pub struct Light {
     pub x: i32,
@@ -221,7 +226,15 @@ impl Art {
             let power = [0.26, 0.48, 0.76, 1.][b as usize] * (0.13 + wave * 0.87);
             let pal = COLORS[p as usize];
             let mut col = pal[l.k % 5];
-            if m == 6 {
+            if p == 7 {
+                // Continuous spectrum. Only the color-fade effect moves the spectrum.
+                let hue = (k * 0.094 + if m == 6 { f * 0.16 } else { 0. }).fract() * 6.;
+                let rainbow = [
+                    0xff2534, 0xffd821, 0x27ed5e, 0x20e7ff, 0x4756ff, 0xed32ff, 0xff2534,
+                ];
+                let i = hue as usize;
+                col = mix(rainbow[i], rainbow[i + 1], (hue.fract() * 255.) as u32);
+            } else if m == 6 {
                 let g = f * 0.65 + k * 0.14;
                 let j = g as usize % 5;
                 col = mix(pal[j], pal[(j + 1) % 5], (255. * g.fract()) as u32)
@@ -230,6 +243,80 @@ impl Art {
                 self.star.blit(out, x, y, col, power * 0.79)
             } else {
                 self.mask.blit(out, x, y, col, power)
+            }
+            if tree && !l.star && c.tree_form != 0 {
+                let r = if c.tree_px == 0 {
+                    r as f32
+                } else {
+                    c.tree_px as f32 * 0.5
+                };
+                let (x, y) = (x as f32, y as f32);
+                let tint = mix(col, 0xffffff, 72);
+                let intensity = 0.32 + 0.68 * power;
+                match c.tree_form {
+                    1 => {
+                        out.ellipse(x, y, r, r, tint, intensity);
+                        out.ellipse(
+                            x - r * 0.25,
+                            y - r * 0.25,
+                            r * 0.45,
+                            r * 0.45,
+                            0xfffdf4,
+                            intensity,
+                        );
+                    }
+                    2 => {
+                        for (dx, dy) in [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)] {
+                            out.line(x, y, x + r * dx, y + r * dy, tint, intensity);
+                            out.line(
+                                x,
+                                y,
+                                x + 0.45 * r * (dx - dy),
+                                y + 0.45 * r * (dx + dy),
+                                0xffffff,
+                                intensity,
+                            );
+                        }
+                        out.ellipse(x, y, r * 0.4, r * 0.4, 0xffffff, intensity);
+                    }
+                    3 => {
+                        for j in 0..5 {
+                            let a = TAU * j as f32 / 5. - PI * 0.5;
+                            let b = a + TAU * 2. / 5.;
+                            out.line(
+                                x + r * a.cos(),
+                                y + r * a.sin(),
+                                x + r * b.cos(),
+                                y + r * b.sin(),
+                                0xfffee9,
+                                intensity,
+                            );
+                        }
+                        out.ellipse(x, y, r * 0.46, r * 0.46, tint, intensity);
+                    }
+                    4 => {
+                        for j in 0..6 {
+                            let a = j as f32 * PI / 3.;
+                            let (u, v) = (a.cos() * r, a.sin() * r);
+                            out.line(x, y, x + u, y + v, 0xfffeff, intensity);
+                            for dir in [-0.24, 0.24] {
+                                out.line(
+                                    x + u * 0.5,
+                                    y + v * 0.5,
+                                    x + u * 0.73 - v * dir,
+                                    y + v * 0.73 + u * dir,
+                                    tint,
+                                    intensity,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        out.ellipse(x, y, r * 0.55, r, tint, intensity);
+                        out.ellipse(x, y + r * 0.22, r * 0.35, r * 0.48, 0xfffee8, intensity);
+                    }
+                }
+                continue;
             }
             let a = if l.star {
                 0.29
@@ -258,6 +345,9 @@ impl Art {
     }
 }
 pub fn tree(c: &Cfg, w: i32, h: i32) -> Art {
+    decorate_tree(c, &tree_base(c, w, h))
+}
+pub fn tree_base(c: &Cfg, w: i32, h: i32) -> Img {
     let bytes: &[u8] = match c.model {
         12 => include_bytes!("../assets/t12.png"),
         13 => include_bytes!("../assets/t13.png"),
@@ -304,26 +394,91 @@ pub fn tree(c: &Cfg, w: i32, h: i32) -> Art {
             base.p[(x + y * w) as usize] = val
         }
     }
+    base
+}
+
+pub fn decorate_tree(c: &Cfg, base: &Img) -> Art {
+    let (w, h) = (base.w, base.h);
     let mut lamps = Vec::new();
     let mut rng = Rng(53245);
     let cx = [
         0.5, 0.475, 0.5, 0.53, 0.5, 0.5, 0.49, 0.49, 0.49, 0.495, 0.495, 0.495, 0.5, 0.5, 0.5, 0.5,
     ][c.model as usize];
+    let opaque = |xx: i32, yy: i32| base.p[(xx + yy * w) as usize] >> 24 > 180;
     let mut add = |u: f32, v: f32| {
         let k = lamps.len();
         let x = (u * w as f32) as i32;
         let y = (v * h as f32) as i32;
-        if (base.p[(x + y * w) as usize] >> 24) > 180 {
+        if opaque(x, y) {
             lamps.push(Light {
                 x,
                 y,
-                r: (h / 154).max(1),
+                r: if c.tree_px == 0 {
+                    (h / 154).max(1)
+                } else {
+                    (c.tree_px + 1) / 2
+                },
                 k,
                 star: false,
             })
         }
     };
-    if c.model == 0 {
+    if c.tree_path != 0 {
+        // Use the same opacity threshold as add(). Snap candidates to the nearest branch,
+        // keeping lights off transparent gaps on all sixteen trees.
+        let rows = c.tree_rows.min(c.tree_count);
+        let mut row = 0;
+        let mut first = 0;
+        for i in 0..c.tree_count {
+            // Wider rows near the base carry more lights.
+            let end = |j: i32| j + (c.tree_count - rows) * j * (j + 3) / (rows * (rows + 3));
+            while row + 1 < rows && i >= end(row + 1) {
+                first = end(row + 1);
+                row += 1;
+            }
+            let u = (i - first) as f32 + 0.5;
+            let u = u / (end(row + 1) - first) as f32;
+            let t = (i as f32 + 0.5) / c.tree_count as f32;
+            let band = (row as f32 + 0.5) / rows as f32;
+            let (x, y) = match c.tree_path {
+                1 => (
+                    2. * u - 1.,
+                    band + 0.48 * ((u * PI).sin() - 0.5) / rows as f32,
+                ),
+                2 => ((t * TAU * rows as f32).sin(), t),
+                3 => (
+                    (2. * u - 1.) * if row % 2 == 0 { 1. } else { -1. },
+                    (row as f32 + u) / rows as f32,
+                ),
+                4 => ((rng.rand() * 2. - 1.), rng.rand().sqrt()),
+                _ => ((if i % 2 == 0 { -1. } else { 1. }), t),
+            };
+            let mut yy = ((0.16 + 0.63 * y + c.tree_shift as f32 * 0.01) * h as f32) as i32;
+
+            let Some((a, b)) = (0..h).find_map(|delta| {
+                for q in [yy + delta, yy - delta] {
+                    if !(0..h).contains(&q) {
+                        continue;
+                    }
+                    if let Some(a) = (0..w).find(|&v| opaque(v, q)) {
+                        let b = (a..w).rev().find(|&v| opaque(v, q)).unwrap();
+                        yy = q;
+                        return Some((a, b));
+                    }
+                }
+                None
+            }) else {
+                continue;
+            };
+            let wanted = ((a + b) as f32 * 0.5 + (b - a) as f32 * x * c.tree_width as f32 * 0.005)
+                .round() as i32;
+            let xx = (a..=b)
+                .filter(|&q| opaque(q, yy))
+                .min_by_key(|&q| (q - wanted).abs())
+                .unwrap();
+            add((xx as f32 + 0.5) / w as f32, (yy as f32 + 0.5) / h as f32);
+        }
+    } else if c.model == 0 {
         for (x, y) in [
             (372, 387),
             (438, 378),
@@ -532,7 +687,8 @@ pub fn strands(c: &Cfg, w: i32, h: i32) -> Vec<(Art, i32, i32)> {
 }
 
 pub fn garland(c: &Cfg, w: i32, side: i32) -> Art {
-    let z: f32 = [0.72, 1., 1.43][c.bulb_size as usize];
+    let natural = [9., 9., 5.4, 13., 8., 16.56][c.garland as usize];
+    let z: f32 = [0.72, 1., 1.43, c.lamp_px as f32 / natural][c.bulb_size as usize];
     let radius = match c.garland {
         2 => 2.7,
         3 => 6.5,
@@ -556,10 +712,18 @@ pub fn garland(c: &Cfg, w: i32, side: i32) -> Art {
     let span = w as f32 / (w as f32 / c.span as f32).round().max(1.);
     let cord = |x: f32| anchor + (1. - (x * TAU / span).cos()) * c.sag as f32 * 0.5;
     // Sampling along steep slopes avoids gaps even at maximum sag.
+    let mut arc = Vec::new();
+    if c.lamp_mode != 0 {
+        arc.reserve(w as usize + 1);
+        arc.push(0.);
+    }
     let mut last_y = cord(0.);
     for i in 0..w {
         let x = (i + pad) as f32;
         let y = cord(i as f32);
+        if i > 0 && !arc.is_empty() {
+            arc.push(arc.last().unwrap() + ((y - last_y).powi(2) + 1.).sqrt());
+        }
         let samples = (y - last_y).abs().ceil().max(1.) as i32;
         for j in 1..=samples {
             let f = j as f32 / samples as f32;
@@ -601,23 +765,60 @@ pub fn garland(c: &Cfg, w: i32, side: i32) -> Art {
         4 => 26.,
         _ => 39.,
     };
-    let n = (w as f32 * c.density as f32 / (100. * spacing * z))
-        .round()
-        .max(1.) as i32;
+    let corner = |near| {
+        if side >= 2
+            && w > 160
+            && c.side_settings(side).1 == 100
+            && c.side_settings(side).0 == 0
+            && c.sides & (1 << near) != 0
+            && c.side_settings(near).0 == 0
+            && c.side_settings(near).1 == 100
+        {
+            (drop + 20. * z).min(w as f32 * 0.23)
+        } else {
+            0.
+        }
+    };
+    let (start, end) = (corner(0), w as f32 - corner(1));
+    let (n, first, pitch) = if c.lamp_mode == 0 {
+        let n = (w as f32 * c.density as f32 / (100. * spacing * z))
+            .round()
+            .max(1.) as i32;
+        (n, 0., w as f32 / n as f32)
+    } else {
+        // Measure along the wire, not its horizontal projection. Leave room for
+        // adjacent strands before distributing the requested number of lamps.
+        arc.push(arc.last().unwrap() + ((cord(w as f32) - last_y).powi(2) + 1.).sqrt());
+        let a = arc[start.ceil() as usize];
+        let length = arc[end.floor() as usize] - a;
+        if c.lamp_mode == 1 {
+            let per_drop = if c.garland == 2 {
+                (drop * 0.65 / (14. * z)).round().clamp(1., 10.) as i32
+            } else {
+                1
+            };
+            let n = (c.lamp_count + per_drop - 1) / per_drop;
+            (n, a, length / n as f32)
+        } else {
+            let gap = c.lamp_step as f32;
+            let n = (length / gap).floor().max(1.) as i32;
+            (n, a + (length - gap * n as f32) * 0.5, gap)
+        }
+    };
+    let mut seg = 1;
     for i in 0..n {
-        let at = (i as f32 + 0.5) * w as f32 / n as f32;
-        if side >= 2 && w > 160 && c.side_settings(side).1 == 100 {
-            let near = if at < w as f32 * 0.5 { 0 } else { 1 };
-            let (inset, len, _) = c.side_settings(near);
-            if c.sides & (1 << near) != 0
-                && inset == 0
-                && len == 100
-                && c.side_settings(side).0 == 0
-                && at.min(w as f32 - at) < (drop + 20. * z).min(w as f32 * 0.23)
-            {
+        let distance = first + (i as f32 + 0.5) * pitch;
+        let at = if c.lamp_mode == 0 {
+            if distance < start || distance > end {
                 continue;
             }
-        }
+            distance
+        } else {
+            while seg < arc.len() - 1 && arc[seg] < distance {
+                seg += 1;
+            }
+            (seg - 1) as f32 + (distance - arc[seg - 1]) / (arc[seg] - arc[seg - 1])
+        };
         let x = at + pad as f32;
         let y = cord(at);
         let col = COLORS[c.color as usize][i as usize % 5];
@@ -641,7 +842,11 @@ pub fn garland(c: &Cfg, w: i32, side: i32) -> Art {
             }
         }
         if c.garland == 2 {
-            let count = (length / (14. * z)).round().clamp(1., 10.) as i32;
+            let count = if c.lamp_mode == 1 {
+                (i + 1) * c.lamp_count / n - i * c.lamp_count / n
+            } else {
+                (length / (14. * z)).round().clamp(1., 10.) as i32
+            };
             for j in 1..=count {
                 let yy = y + length * j as f32 / count as f32;
                 base.ellipse(x, yy, 2. * z, 3. * z, col, 1.);

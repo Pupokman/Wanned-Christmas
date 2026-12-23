@@ -327,6 +327,128 @@ pub fn tr(s: &str) -> &str {
         "Компактный" => "Compact",
         "Язык" => "Language",
         "Авто" => "Auto",
+        "Форма огней" => "Light shape",
+        "Блики" => "Flares",
+        "Шары" => "Orbs",
+        "Искры" => "Sparkles",
+        "Звёзды" => "Stars",
+        "Капли" => "Drops",
+        "Рисунок" => "Layout",
+        "Исходный" => "Original",
+        "Дуги" => "Swags",
+        "Спираль" => "Spiral",
+        "Зигзаг" => "Zigzag",
+        "Россыпь" => "Scatter",
+        "Контур" => "Outline",
+        "Диаметр, пкс" => "Diameter, px",
+        "Свой" => "Custom",
+        "Расстановка" => "Placement",
+        "Плотность" => "Density",
+        "Шаг" => "Spacing",
+        "Панель задач" => "Taskbar",
+        "Край экрана" => "Screen edge",
+        "Всегда над панелью" => "Always above",
+        "Ламп на сторону" => "Lights per edge",
+        "Шаг ламп, пкс" => "Spacing, px",
+        "Пресеты" => "Presets",
+        "Точный" => "Fixed",
+        "Случайный" => "Random",
+        "Своя" => "Custom",
+        "Ветер" => "Wind",
+        "Выкл." => "Off",
+        "Постоянный" => "Steady",
+        "По таймеру" => "Timed",
+        "Направление" => "Direction",
+        "Вправо" => "Right",
+        "Влево" => "Left",
+        "Сила, пкс/с" => "Strength, px/s",
+        "Интервал, с" => "Interval, s",
+        "Размер и падение" => "Size and fall speed",
+        "Настройки ветра" => "Wind settings",
+        "Лампы и панель" => "Lights and taskbar",
+        "Гирлянда на ёлке" => "Tree garland",
+        "Лампы и панель задач   ›" => "Lights and taskbar   ›",
+        "Гирлянда на ёлке   ·   Форма, размер и расположение   ›" => {
+            "Tree garland   ·   Shape, size and layout   ›"
+        }
+        "пкс" => "px",
+        "Минимум, пкс" => "Minimum, px",
+        "Максимум, пкс" => "Maximum, px",
+        "Размер зависит от рисунка снежинки." => {
+            "Size varies with the snowflake design."
+        }
+        "У всех снежинок один размер, независимо от формы." => {
+            "All shapes use the same size."
+        }
+        "Каждая снежинка сохраняет свой размер до конца падения." => {
+            "Each snowflake keeps its size as it falls."
+        }
+        "Скорость, пкс/с" => "Speed, px/s",
+        "Разброс скорости, %" => "Speed variation, %",
+        "При нулевом разбросе все снежинки падают с одной скоростью." => {
+            "Set variation to zero to make all flakes fall at the same speed."
+        }
+        "Настройки ветра   ›" => "Wind settings   ›",
+        "Вначале" => "Starts moving",
+        "Интервал от, с" => "Min. interval, s",
+        "Интервал до, с" => "Max. interval, s",
+        "Разброс силы, %" => "Strength variation, %",
+        "Время поворота, с" => "Turn time, s",
+        "Покачивание, пкс/с" => "Sway, px/s",
+        "Без ветра снежинки падают строго вниз." => {
+            "Without wind, flakes fall straight down."
+        }
+        "Ветер дует в одну сторону с постоянной скоростью." => {
+            "Wind blows in one direction at a steady speed."
+        }
+        "Направление меняется через равные интервалы. Нулевой поворот — мгновенно." => {
+            "Wind reverses at regular intervals. Set turn time to zero for an instant switch."
+        }
+        "Ветер меняет направление через случайный интервал в заданных пределах." => {
+            "Wind reverses at random intervals within your limits."
+        }
+        "Быстрый выбор" => "Quick presets",
+        "Число огней задаётся для каждой стороны. На коротком проводе они могут перекрываться." => {
+            "Count applies to each edge. Lights may overlap on short strands."
+        }
+        "Шаг вдоль провода между лампами или нитями бахромы." => {
+            "Distance along the wire between lights or icicle strands."
+        }
+        "Число огней зависит от длины провода, стиля и размера ламп." => {
+            "Light count varies with the strand length, style and bulb size."
+        }
+        "Круглые огоньки   ·   6 пкс через каждые 16 пкс" => {
+            "Round lights   ·   6 px bulbs spaced 16 px apart"
+        }
+        "Резерв, пкс" => "Reserve, px",
+        "Если панель скрыта, гирлянда возвращается к краю экрана." => {
+            "When the taskbar hides, the garland returns to the edge."
+        }
+        "Гирлянда остаётся у края экрана даже поверх панели задач." => {
+            "Keep the garland at the screen edge, even over the taskbar."
+        }
+        "Резерв сохраняется при скрытой панели. 0 — определить её размер автоматически." => {
+            "Keep the gap when hidden. Set to 0 to detect the taskbar size."
+        }
+        "‹   Подсветка" => "‹   Lighting",
+        "Выберите рисунок, чтобы менять число огней и их положение." => {
+            "Choose a layout to adjust the light count and position."
+        }
+        "Количество ламп" => "Light count",
+        "Ряды / витки" => "Rows / turns",
+        "Ширина, %" => "Width, %",
+        "Сдвиг по высоте, %" => "Vertical shift, %",
+        "Радужный перелив" => "Rainbow wave",
+        "Яркость и анимация   ›" => "Brightness and animation   ›",
+        "Диаметр 0 — по высоте ёлки. Свет звезды настраивается отдельно." => {
+            "Set diameter to 0 to match tree height. The star has separate controls."
+        }
+        "Панель задач   ›" => "Taskbar   ›",
+        "Лёд" => "Ice",
+        "Рубин" => "Ruby",
+        "Хвоя" => "Pine",
+        "Перекидной" => "Flip",
+        "Панель в примере" => "Show in preview",
         _ => s,
     }
 }

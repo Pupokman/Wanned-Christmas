@@ -11,18 +11,18 @@ ManifestSupportedOS all
   !define BIN "target\release\WannedChristmas.exe"
 !endif
 Name "${APP}"
-OutFile "Wanned-Christmas-1.2-Setup-x64.exe"
+OutFile "Wanned-Christmas-1.3-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Wanned Christmas"
 SetCompressor /SOLID lzma
-VIProductVersion "1.2.0.0"
+VIProductVersion "1.3.0.0"
 VIAddVersionKey "ProductName" "${APP}"
-VIAddVersionKey "ProductVersion" "1.2.0"
-VIAddVersionKey "FileVersion" "1.2.0"
+VIAddVersionKey "ProductVersion" "1.3.0"
+VIAddVersionKey "FileVersion" "1.3.0"
 VIAddVersionKey "LegalCopyright" "Wanned"
-VIAddVersionKey "FileDescription" "Wanned Christmas 1.2 • Windows x64 Setup"
+VIAddVersionKey "FileDescription" "Wanned Christmas 1.3 • Windows x64 Setup"
 !define MUI_ICON "assets\star.ico"
 !define MUI_UNICON "assets\star.ico"
-!define MUI_WELCOMEPAGE_TITLE "Wanned Christmas 1.2"
+!define MUI_WELCOMEPAGE_TITLE "Wanned Christmas 1.3"
 !define MUI_WELCOMEPAGE_TEXT "$(WelcomeText)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
@@ -99,7 +99,7 @@ Section "Wanned Christmas" core
   CreateShortcut "$SMPROGRAMS\Wanned Christmas.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${ARP}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${ARP}" "Publisher" "Wanned"
-  WriteRegStr HKCU "${ARP}" "DisplayVersion" "1.2.0"
+  WriteRegStr HKCU "${ARP}" "DisplayVersion" "1.3.0"
   WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

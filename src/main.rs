@@ -5,6 +5,7 @@ mod flakes;
 #[cfg(windows)]
 mod gpu;
 mod locale;
+mod taskbar;
 mod ui;
 mod weather;
 #[cfg(windows)]
