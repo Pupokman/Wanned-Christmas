@@ -1,0 +1,6 @@
+/target/
+*.bgra
+*.exe
+*.mp4
+/ui*.png
+/gallery.png
